@@ -773,6 +773,120 @@ function _angreSisteHistorikkImport() {
   return alle.length - behold.length;
 }
 
+// ─── Oppmøtekontroll (kjøres fra editoren, endrer ingenting) ──────────
+// Skriver dagens oppmøtetall pr. medlem til et NYTT, eget regneark
+// («Oppmøtekontroll — løft.app — <tid>»), så de kan sammenlignes med Spond.
+// Leser bare; ingen rader i treningsloggen endres. Fanene:
+//   Pr. medlem  totalt (samme regel som profilen) og hvordan det er satt sammen
+//   Doble       medlem + dato med oppmøte på flere økter
+//   Økter       alle økter i kalenderen (uten innholdstekst), med oppmøterader
+//   Info        grense for historikken, regler, tidspunkt
+const KONTROLL_IKKE_TRENING = /dugnad|krafttak|gulvtrekk|veggmatter|møte|gradering|leir|klubbcamp|klubbsamling|konk|turnering|stevne|cup|avslutning|sosial|league/i;
+function kontrollErTrening_(tittel) {
+  const t = String(tittel || '').toLowerCase();
+  if (t.indexOf('trening') >= 0 && !/avslutning|møte/.test(t)) return true;
+  return !KONTROLL_IKKE_TRENING.test(t);
+}
+function _kontrollOppmote() {
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const GRENSE_MAI = '2026-05-04';
+  const idag = ymd(new Date());
+  const sessions = readSheet(SHEET_NAMES.sessions, SESSION_COLS, parseSessionRow);
+  const sById = {};
+  sessions.forEach(x => { sById[x.id] = x; });
+  const idx = dashMemberIndex();
+  const attRows = readAttendance();
+  const grense = dashAttFoerste_(attRows, sById);
+  const medlemmer = dashRows(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS).filter(r => r.id);
+  const per = {};   // id → tellinger
+  const ny = () => ({ kal: 0, hist: 0, kalFoer: 0, kalFra: 0, kalFram: 0, ikkeTrening: 0, foerste: '', siste: '', datoer: {} });
+  const merk = (e, d) => { if (!e.foerste || d < e.foerste) e.foerste = d; if (!e.siste || d > e.siste) e.siste = d; };
+  // Kalenderen: én pr. medlem pr. økt — samme regel som profilen.
+  const sett = {};
+  const raderPrOkt = {};
+  attRows.forEach(a => {
+    const id = a.memberId || dashResolveMemberId(a.memberName, idx);
+    const s0 = sById[a.sessionId];
+    if (s0) raderPrOkt[s0.id] = (raderPrOkt[s0.id] || 0) + 1;
+    if (!id || !s0 || !ISO.test(String(s0.date || ''))) return;
+    const k = id + '|' + a.sessionId;
+    if (sett[k]) return;
+    sett[k] = true;
+    const e = per[id] || (per[id] = ny());
+    e.kal++;
+    if (s0.date > idag) e.kalFram++;
+    else if (s0.date < GRENSE_MAI) e.kalFoer++;
+    else e.kalFra++;
+    if (!kontrollErTrening_(s0.title)) e.ikkeTrening++;
+    merk(e, s0.date);
+    (e.datoer[s0.date] || (e.datoer[s0.date] = [])).push({ s: s0, importert: a.importedAt || '', navn: a.memberName });
+  });
+  dashAttHistorikk_(grense, idx).forEach(h => {
+    const e = per[h.memberId] || (per[h.memberId] = ny());
+    e.hist++;
+    merk(e, h.date);
+  });
+  const navnAv = {};
+  medlemmer.forEach(m => { navnAv[String(m.id)] = { navn: String(m.navn || ''), kat: String(m.kategori || '') }; });
+
+  const ss = SpreadsheetApp.create('Oppmøtekontroll — løft.app — ' + new Date().toISOString().slice(0, 16).replace('T', ' '));
+  const skriv = (sh, kol, rader) => {
+    sh.getRange(1, 1, 1, kol.length).setValues([kol]).setFontWeight('bold');
+    if (rader.length) sh.getRange(2, 1, rader.length, kol.length).setValues(rader);
+    sh.setFrozenRows(1);
+  };
+  // Pr. medlem
+  const pm = ss.getSheets()[0];
+  pm.setName('Pr. medlem');
+  const ids = Object.keys(per).concat(medlemmer.map(m => String(m.id)).filter(id => !per[id]));
+  const rader = ids.map(id => {
+    const e = per[id] || ny();
+    const ekstra = Object.keys(e.datoer).reduce((n, d) => n + Math.max(0, e.datoer[d].length - 1), 0);
+    const m = navnAv[id] || { navn: '(ikke i registeret)', kat: '' };
+    return [m.navn, id, m.kat, e.kal + e.hist, e.kal, e.hist, e.kalFoer, e.kalFra, e.kalFram, e.ikkeTrening, ekstra, e.foerste, e.siste];
+  }).sort((a, b) => b[3] - a[3]);
+  skriv(pm, ['Navn', 'Medlems-id', 'Kategori', 'Totalt (som profilen)', 'Fra kalenderen', 'Fra historikken',
+    'Kalender før 4. mai 2026', 'Kalender fra 4. mai 2026', 'Kalender etter i dag', 'Ikke trening (i kalenderen)',
+    'Ekstra økter samme dato', 'Første', 'Siste'], rader);
+  // Doble
+  const db = ss.insertSheet('Doble');
+  const dobleRader = [];
+  Object.keys(per).forEach(id => Object.keys(per[id].datoer).forEach(d => {
+    const l = per[id].datoer[d];
+    if (l.length < 2) return;
+    dobleRader.push([(navnAv[id] || {}).navn || l[0].navn, id, d, l.length,
+      l.map(x => x.s.id).join(', '), l.map(x => x.s.group).join(', '), l.map(x => x.s.title).join(' | '),
+      l.map(x => x.s.time || '').join(', '), l.map(x => String(x.importert).slice(0, 16)).join(', ')]);
+  }));
+  dobleRader.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2])));
+  skriv(db, ['Navn', 'Medlems-id', 'Dato', 'Antall økter', 'Økt-id-er', 'Grupper', 'Titler', 'Tider', 'Importert'], dobleRader);
+  // Økter (uten innholdstekst)
+  const ok = ss.insertSheet('Økter');
+  const okRader = sessions.filter(x => ISO.test(String(x.date || ''))).map(x => {
+    const ms = Number((String(x.id).match(/^s-(\d{12,})/) || [])[1] || 0);
+    const harInnhold = !!(String(x.content || '').trim() || (x.tags && x.tags.length));
+    const avImport = /^s-\d+-\d+$/.test(String(x.id)) && !x.trainer && !harInnhold;
+    return [x.date, x.time || '', x.group, x.title, x.trainer, harInnhold ? 'ja' : '', x.attendance == null ? '' : x.attendance,
+      raderPrOkt[x.id] || 0, kontrollErTrening_(x.title) ? '' : 'nei', ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '',
+      avImport ? 'ja' : '', x.id];
+  }).sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[1]).localeCompare(String(b[1])));
+  skriv(ok, ['Dato', 'Tid', 'Gruppe', 'Tittel', 'Trener', 'Har innhold', 'Oppmøtetall (felt)', 'Oppmøterader',
+    'Trening', 'Opprettet', 'Laget av import', 'Økt-id'], okRader);
+  // Info
+  const info = ss.insertSheet('Info');
+  skriv(info, ['Hva', 'Verdi'], [
+    ['Generert', new Date().toISOString()],
+    ['Grense for historikken (første dato med oppmøte i kalenderen)', grense || '(ingen)'],
+    ['Oppmøterader i kalenderen', attRows.length],
+    ['Økter i kalenderen', okRader.length],
+    ['Medlemmer i registeret', medlemmer.length],
+    ['Regel', 'Totalt = én pr. medlem pr. økt i kalenderen (også fram i tid) + historikk før grensen — samme som profilen.'],
+    ['Merk', 'Dette arket er en kopi til kontroll. Treningsloggen er ikke endret.'],
+  ]);
+  Logger.log('Oppmøtekontroll: ' + ss.getUrl());
+  return ss.getUrl();
+}
+
 // Første dato med ordinært oppmøte (attendance koblet til en datert økt).
 function dashAttFoerste_(attRows, sById) {
   let fra = '';
