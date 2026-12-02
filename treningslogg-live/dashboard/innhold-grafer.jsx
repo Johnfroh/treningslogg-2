@@ -247,4 +247,4 @@ function LoggingPerGruppe({ okter, harInnhold }) {
   );
 }
 
-Object.assign(window, { TemaUkekart, Ordsky, LoggingPerGruppe });
+Object.assign(window, { TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });

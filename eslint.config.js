@@ -191,6 +191,7 @@ module.exports = [
         periodeTilIdag: 'readonly', PERIODER: 'readonly',
         // innhold-grafer.jsx
         TemaUkekart: 'readonly', Ordsky: 'readonly', LoggingPerGruppe: 'readonly',
+        IG_POS: 'readonly', IG_ACT: 'readonly', IG_NIVA: 'readonly', igEtikett: 'readonly', igOrd: 'readonly',
         // data-tab.jsx
         DataFane: 'readonly',
         // daylight-app.jsx — eksportert for trends-app.jsx og data-tab.jsx
@@ -202,6 +203,7 @@ module.exports = [
         histMaxWeek: 'readonly', liveGruppeStats: 'readonly', ukeEtikett: 'readonly',
         isoUkenr: 'readonly', hexA: 'readonly', dataPeriode: 'readonly',
         freshnessSources: 'readonly', aarSerie: 'readonly', AAR_NA: 'readonly', COLORS: 'readonly',
+        oktHarInnhold: 'readonly',
       },
     },
     rules: sharedRules,
