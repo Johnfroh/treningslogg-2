@@ -119,6 +119,7 @@ function ImportOversikt({ meta, isStyre }){
 }
 
 /* ---------- Eksporter: rapportbyggeren ---------- */
+const DP_TEKST_NOKKEL='rapport-tekster';
 const DP_PERIODER = [
   ['forrige','Forrige måned'], ['denne','Denne måneden'], ['tre','Siste 3 mnd'],
   ['seks','Siste 6 mnd'], ['iaar','Hittil i år'], ['ifjor','I fjor'], ['egen','Egendefinert'],
@@ -136,6 +137,17 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
   const [valgt, setValgt]=useDp(()=>new Set(RAPPORT_PRESETS[0].seksjoner));
   const [sessions, setSessions]=useDp(null);
   const [vipps, setVipps]=useDp(null);
+  // Fritekst til «Neste måned» i medlemsrapporten. Huskes i denne nettleseren
+  // (bare en kladd — tom eller blokkert lagring gjør ingenting).
+  const [tekster, setTekster]=useDp(()=>{
+    try { return JSON.parse(localStorage.getItem(DP_TEKST_NOKKEL)) || { neste:'', hilsen:'' }; }
+    catch { return { neste:'', hilsen:'' }; }
+  });
+  const endreTekst=(felt, v)=> setTekster(prev=>{
+    const n={ ...prev, [felt]:v };
+    try { localStorage.setItem(DP_TEKST_NOKKEL, JSON.stringify(n)); } catch { /* privat modus o.l. */ }
+    return n;
+  });
   const [feil, setFeil]=useDp('');
 
   // Øktene og Vipps-tallene hentes ikke av useMembers — de er egne ruter.
@@ -177,7 +189,7 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
 
   function byggData(){
     return buildRapportData(p.fra, p.til, {
-      members, sessions: sessions||[], live, departed, okonomi, vipps, kpis, terskler,
+      members, sessions: sessions||[], live, departed, okonomi, vipps, kpis, terskler, tekster,
     });
   }
   function tittel(){
@@ -249,6 +261,19 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
           </div>
         </div>
       </div>
+
+      {valgt.has('neste') && (
+        <div style={{marginTop:18}}>
+          <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:7}}>Neste måned og hilsen</div>
+          <textarea value={tekster.neste} onChange={e=>endreTekst('neste', e.target.value)} rows={3}
+            placeholder="Neste måned: blokk, datoer, arrangementer …"
+            style={{width:'100%', fontSize:13, fontFamily:'inherit', padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', resize:'vertical'}}/>
+          <textarea value={tekster.hilsen} onChange={e=>endreTekst('hilsen', e.target.value)} rows={2}
+            placeholder="Valgfritt: en kort hilsen fra treneren"
+            style={{width:'100%', fontSize:13, fontFamily:'inherit', padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', resize:'vertical', marginTop:8}}/>
+          <div className="dim" style={{fontSize:11, marginTop:4}}>Står begge tomme, vises ikke seksjonen. Teksten huskes i denne nettleseren til du endrer den.</div>
+        </div>
+      )}
 
       <div className="modal-foot" style={{marginTop:20, alignItems:'center', justifyContent:'space-between'}}>
         <span style={{fontSize:11, lineHeight:1.5}}>
