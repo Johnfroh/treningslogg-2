@@ -16,6 +16,30 @@ const { useState: useSi } = React;
 const svarNokkel = v => v==null ? '' : (typeof v==='string' ? v : 'samme:'+v.samme);
 const svarFra = k => !k ? undefined : (k.startsWith('samme:') ? { samme: Number(k.slice(6)) } : k);
 
+// Felt som ikke skal forsvinne ved en import. For hvert medlem som finnes
+// både i løft.app og i fila: har feltet en gyldig verdi i dag, men ikke i
+// fila? Mister mange det samme feltet, er det nesten alltid fila (eller
+// innlesingen) som er feil — slik fødselsdato gikk fra 103 til 0 da Spond
+// endret kolonnene. Barn er maskert i nettleseren og holdes utenfor.
+const IMPORT_FELT = [
+  ['fodselsdato', 'Fødselsdato', v => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''))],
+  ['kjonn', 'Kjønn', v => v === 'Mann' || v === 'Kvinne'],
+  ['innmeldingsdato', 'Innmeldingsdato', v => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''))],
+  ['postnr', 'Postnummer', v => /^\d{4}$/.test(String(v || '').trim())],
+  ['adresse', 'Adresse', v => !!String(v || '').trim()],
+  ['epost', 'E-post', v => !!String(v || '').trim()],
+  ['mobil', 'Mobil', v => !!String(v || '').trim()],
+];
+const TAP_MIN = 5, TAP_ANDEL = 0.2;
+function feltTap(matched){
+  const voksne = matched.filter(x => !x.existing.minor);
+  return IMPORT_FELT.map(([k, navn, ok]) => {
+    const har = voksne.filter(x => ok(x.existing[k]));
+    const mister = har.filter(x => !ok(x.incoming[k]));
+    return { k, navn, har: har.length, mister: mister.length };
+  }).filter(f => f.mister >= TAP_MIN && f.mister / f.har >= TAP_ANDEL);
+}
+
 function ImportModal({ onClose }){
   const { members, actions, loadError, kategoriBytter } = useMembers();
   // «Behold» krever Code.gs med _behold-støtte. Den nye backenden sender
@@ -23,6 +47,7 @@ function ImportModal({ onClose }){
   // da ville en beholdt person blitt lagret som en tom rad.
   const kanBeholde = Array.isArray(kategoriBytter);
   const [svar, setSvar] = useSi({});
+  const [godtaTap, setGodtaTap] = useSi(false);
   const [busy, setBusy] = useSi(false);
   const [err, setErr] = useSi('');
   const [parsed, setParsed] = useSi(null);   // { members, format }
@@ -36,8 +61,10 @@ function ImportModal({ onClose }){
     if(!file) return;
     if(loadError){ setErr('Registeret kunne ikke lastes, så importen er sperret. Last siden på nytt og prøv igjen.'); return; }
     if(!Array.isArray(members)){ setErr('Registeret lastes fortsatt — vent et øyeblikk og prøv igjen.'); return; }
-    setErr(''); setBusy(true); setParsed(null); setDiff(null); setSvar({});
+    setErr(''); setBusy(true); setParsed(null); setDiff(null); setSvar({}); setGodtaTap(false);
     try {
+      if (window.tlNyVersjon && await window.tlNyVersjon())
+        throw new Error('Dashboardet er oppdatert siden du åpnet siden. Last siden på nytt (Cmd/Ctrl+Shift+R) før du importerer.');
       const res = await window.parseMemberFile(file);
       if(!res.members.length) throw new Error('Fant ingen medlemmer i fila.');
       const d = window.diffRoster(members||[], res.members);
@@ -49,6 +76,8 @@ function ImportModal({ onClose }){
   async function apply(){
     setBusy(true);
     try {
+      if (window.tlNyVersjon && await window.tlNyVersjon())
+        throw new Error('Dashboardet er oppdatert siden du åpnet siden. Last siden på nytt (Cmd/Ctrl+Shift+R) og importer igjen.');
       const summary = await actions.importRoster(parsed.members, svar);
       setDone(summary);
     } catch(e){ setErr(e.message || 'Import feilet.'); }
@@ -91,6 +120,10 @@ function ImportModal({ onClose }){
     return n;
   });
   const typeTekst = im => (im && im.medlemstype) ? im.medlemstype : '';
+  // Koblede («samme person som …») teller også — de beholder raden sin.
+  const tap = diff ? feltTap(diff.matched.concat(Object.keys(tattAv).map(i => ({
+    existing: diff.removed.find(m => m.id === tattAv[i]), incoming: parsed.members[i] })).filter(x => x.existing))) : [];
+  const tapSperrer = tap.length > 0 && !godtaTap;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -230,6 +263,21 @@ function ImportModal({ onClose }){
                 : <>Belter og graderingshistorikk <strong>beholdes</strong> for de {diff.matched.length + antKoblet} som matcher. Bare kontakt- og medlemsinfo oppdateres.</>}
             </div>
 
+            {tap.length>0 && (
+              <div className="import-err">
+                <strong>Importen ville fjernet data som finnes i dag:</strong>
+                <div style={{margin:'6px 0'}}>
+                  {tap.map(f=>(
+                    <div key={f.k}>{f.navn}: <strong>{f.mister} av {f.har}</strong> medlemmer ville mistet feltet</div>
+                  ))}
+                </div>
+                Som regel betyr det at fila er feil, eller at Spond har endret eksporten. Ikke importer før du har sjekket fila.
+                <label style={{display:'flex', gap:8, alignItems:'center', marginTop:8}}>
+                  <input type="checkbox" checked={godtaTap} onChange={e=>setGodtaTap(e.target.checked)}/>
+                  Jeg har sjekket fila — feltene skal faktisk tømmes
+                </label>
+              </div>
+            )}
             {storAvgang && (
               <div className="import-err">
                 <strong>{diff.removed.length} av {antFor} medlemmer mangler i fila.</strong> Det er som regel feil fil
@@ -240,8 +288,8 @@ function ImportModal({ onClose }){
 
             <div className="modal-foot">
               <button className="btn ghost" onClick={()=>{ setParsed(null); setDiff(null); setErr(''); setSvar({}); }}>Velg en annen fil</button>
-              <button className="btn primary" disabled={busy || !!loadError || ubesvart>0} onClick={apply}
-                title={ubesvart>0 ? 'Svar på alle som mangler i fila først' : ''}>
+              <button className="btn primary" disabled={busy || !!loadError || ubesvart>0 || tapSperrer} onClick={apply}
+                title={ubesvart>0 ? 'Svar på alle som mangler i fila først' : (tapSperrer ? 'Sjekk feltene som ville blitt fjernet' : '')}>
                 {ubesvart>0 ? `Svar på ${ubesvart} til` : `Bruk import (${antSvar('sluttet')} sluttet${antSvar('behold')? ', '+antSvar('behold')+' beholdt':''})`}
               </button>
             </div>

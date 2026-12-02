@@ -106,6 +106,55 @@
     });
   }
 
+  // ---- Ny versjon? ----
+  // Koden hentes bare når siden lastes. Står siden åpen gjennom en deploy,
+  // kjører nettleseren gammel kode — slik en import ble lest med den gamle
+  // Excel-innlesingen etter at rettelsen var ute. Vi husker fingeravtrykket
+  // til hver fil og sjekker på nytt med jevne mellomrom (og når fanen får
+  // fokus). Uendret fil = kort 304-svar, så sjekken er billig.
+  // window.tlNyVersjon() → Promise<boolean>, for bruk før import/lagring.
+  var lastetAvtrykk = {};   // url → avtrykk
+  var nyVersjonFunnet = false;
+  function sjekkNyVersjon() {
+    if (nyVersjonFunnet) return Promise.resolve(true);
+    var urler = Object.keys(lastetAvtrykk);
+    if (!urler.length) return Promise.resolve(false);
+    return Promise.all(urler.map(function (u) {
+      return hent(u).then(function (kode) { return avtrykk(kode) !== lastetAvtrykk[u]; }, function () { return false; });
+    })).then(function (svar) {
+      if (svar.indexOf(true) >= 0) { nyVersjonFunnet = true; visNyVersjon(); }
+      return nyVersjonFunnet;
+    });
+  }
+  window.tlNyVersjon = sjekkNyVersjon;
+  function visNyVersjon() {
+    if (document.getElementById('__tl_nyversjon')) return;
+    var el = document.createElement('div');
+    el.id = '__tl_nyversjon';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:10001;padding:10px 14px;' +
+      'border-radius:10px;background:#2B2A3C;color:#fff;font:13px/1.4 system-ui,sans-serif;' +
+      'box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap';
+    var t = document.createElement('span');
+    t.textContent = 'En ny versjon er publisert. Last siden på nytt før du lagrer eller importerer.';
+    var b = document.createElement('button');
+    b.textContent = 'Last på nytt';
+    b.style.cssText = 'border:none;border-radius:8px;padding:6px 12px;background:#fff;color:#2B2A3C;font:600 13px system-ui,sans-serif;cursor:pointer';
+    b.onclick = function () { location.reload(); };
+    el.appendChild(t); el.appendChild(b);
+    document.body.appendChild(el);
+  }
+  var sistSjekket = 0;
+  function sjekkInnimellom() {
+    if (Date.now() - sistSjekket < 2 * 60 * 1000) return;   // høyst hvert 2. minutt
+    sistSjekket = Date.now();
+    sjekkNyVersjon();
+  }
+  setInterval(sjekkInnimellom, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') sjekkInnimellom();
+  });
+
   function kjor(kode, navn) {
     var el = document.createElement('script');
     el.text = kode + '\n//# sourceURL=' + navn;
@@ -137,6 +186,7 @@
       // har hvert sitt.
       var navn = src ? new URL(src, location.href).pathname : location.pathname + '#inline-' + (i + 1) + '.jsx';
       var innhold = src ? hent(src) : Promise.resolve(t.textContent);
+      if (src) innhold.then(function (kode) { lastetAvtrykk[src] = avtrykk(kode); }, function () {});
       return { babel: t.type === 'text/babel', navn: navn, innhold: innhold };
     });
     jobber.reduce(function (forrige, j) {

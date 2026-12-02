@@ -76,15 +76,24 @@ async function parseXlsxRaw(buf){
   }
   async function get(name){ const e=files[name]; if(!e) return ''; const nL=dvv.getUint16(e.lho+26,true), xL=dvv.getUint16(e.lho+28,true); const start=e.lho+30+nL+xL; const comp=bytes.slice(start,start+e.compSize); return e.method===0? new TextDecoder().decode(comp): await inflateRaw(comp); }
   const ss=await get('xl/sharedStrings.xml');
-  const strings=[...ss.matchAll(/<si>(.*?)<\/si>/gs)].map(m=>[...m[1].matchAll(/<t[^>]*>(.*?)<\/t>/gs)].map(x=>x[1]).join(''));
+  // XML-koder i tekst: &amp; &lt; … og tallkoder (&#248; = ø). Uten dette
+  // ble «Ola &amp; Kari» stående som det, og «Kj&#248;nn» fant ikke kolonnen.
+  const xmlTekst=t=>String(t).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(m,k)=>{
+    const l=k.toLowerCase();
+    if(l[0]==='#') return String.fromCodePoint(l[1]==='x'? parseInt(l.slice(2),16) : parseInt(l.slice(1),10));
+    return {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[l];
+  });
+  const strings=[...ss.matchAll(/<si>(.*?)<\/si>/gs)].map(m=>xmlTekst([...m[1].matchAll(/<t[^>]*>(.*?)<\/t>/gs)].map(x=>x[1]).join('')));
   let sheetName='xl/worksheets/sheet1.xml'; if(!files[sheetName]){ sheetName=Object.keys(files).find(n=>/xl\/worksheets\/.*\.xml$/.test(n)); }
   const sheet=await get(sheetName);
   const rows=[...sheet.matchAll(/<row[^>]*>(.*?)<\/row>/gs)].map(r=>r[1]);
   const colIdx=ls=>{let n=0;for(const ch of ls)n=n*26+(ch.charCodeAt(0)-64);return n-1;};
+  // t="inlineStr": tekst rett i cellen i stedet for i sharedStrings — slik
+  // skriver blant annet openpyxl og noen andre verktøy. Spond bruker sharedStrings.
   // Tomme celler skrives selvlukkende: <c r="H3" s="4"/>. Uten alternativet
   // (?:\/>|>…<\/c>) ville en slik celle matchet fram til NESTE </c> og dermed
   // stjålet verdien til neste utfylte celle — hele raden forskjøvet.
-  function parseRow(r){const cells=[...r.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)];const out={num:{}};for(const c of cells){const idx=colIdx(c[1]);const isStr=/t="s"/.test(c[2]);const body=c[3];const v=body===undefined?undefined:(body.match(/<v>(.*?)<\/v>/s)||[])[1];if(v===undefined){out[idx]='';continue;}if(isStr){out[idx]=strings[parseInt(v)];}else{out[idx]=v;out.num[idx]=parseFloat(v);}}return out;}
+  function parseRow(r){const cells=[...r.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)];const out={num:{}};for(const c of cells){const idx=colIdx(c[1]);const isStr=/t="s"/.test(c[2]);const body=c[3];if(/t="inlineStr"/.test(c[2])){out[idx]=xmlTekst([...String(body||'').matchAll(/<t[^>]*>(.*?)<\/t>/gs)].map(x=>x[1]).join(''));continue;}const v=body===undefined?undefined:(body.match(/<v>(.*?)<\/v>/s)||[])[1];if(v===undefined){out[idx]='';continue;}if(isStr){out[idx]=strings[parseInt(v)];}else{out[idx]=v;out.num[idx]=parseFloat(v);}}return out;}
   return rows.map(parseRow);
 }
 // Kolonnene finnes etter NAVN i overskriftsraden. Spond har endret
