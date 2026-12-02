@@ -373,20 +373,22 @@ const MR_MILEPAELER=[25,50,100,250,500];
 // «Minst trent» er bare til å stole på når de fleste øktene er loggført —
 // ellers er et lite trent tema like gjerne et tema ingen skrev inn.
 const MR_MINST_DEKNING=0.7;
+// Rekkefølgen er knapperekkefølgen i eksportvinduet. `flere` havner under
+// «Flere ▾». Medlemsrapporten er en modus: interne seksjoner er låst der.
 const RAPPORT_PRESETS = [
-  { key:'trener', navn:'Trenerrapport', periode:'forrige',
+  { key:'medlem', navn:'Medlemsrapport', periode:'forrige',
+    hint:'Forrige måned · to sider: gratulerer og fremgang, så topp 5, hva vi trente på og kommentar — til medlemmene',
+    seksjoner:['hoydepkt','gratulerer','fremgang','topp','trente','kommentar'] },
+  { key:'trener', navn:'Trenerrapport', knapp:'Trenerrapport (intern)', periode:'forrige',
     hint:'Forrige måned · aktivitet, oppfølging og gradering',
     seksjoner:['funn','tall','okttyper','ukedager','okter','intro','stille','sluttet','gradert','aktivitet'] },
   { key:'aar', navn:'Årsrapport', periode:'iaar',
     hint:'Hittil i år · medlemmer, aktivitet og økonomi',
     seksjoner:['tall','okttyper','ukedager','sammens','belter','geografi','gradert','okonomi','pris'] },
-  { key:'medlem', navn:'Medlemsrapport', periode:'forrige',
-    hint:'Forrige måned · to sider: gratulerer og fremgang, så topp 5, hva vi trente på og kommentar — til medlemmene',
-    seksjoner:['hoydepkt','gratulerer','fremgang','topp','trente','kommentar'] },
-  { key:'innhold', navn:'Innholdsrapport', periode:'forrige',
+  { key:'innhold', navn:'Innholdsrapport', flere:true, periode:'forrige',
     hint:'Forrige måned · temaer og hva som ble trent på hver økt',
     seksjoner:['tema','innhold'] },
-  { key:'striper', navn:'Stripeliste', periode:'denne',
+  { key:'striper', navn:'Stripeliste', flere:true, periode:'denne',
     hint:'Alle som får striper · antall og tid siden forrige',
     seksjoner:['striper'] },
 ];

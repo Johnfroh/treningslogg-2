@@ -118,23 +118,42 @@ function ImportOversikt({ meta, isStyre }){
   );
 }
 
-/* ---------- Eksporter: rapportbyggeren ---------- */
+/* ---------- Eksporter: rapportbyggeren ----------
+   Hovedvalgene er forhåndsvalg og periode. Seksjonslista ligger bak
+   «Tilpass innhold», gruppert etter tema. Medlemsrapporten er en modus:
+   interne seksjoner er låst der, så interne data ikke kan havne hos
+   medlemmene ved en feil. */
 const DP_TEKST_NOKKEL='rapport-tekster';
-const DP_PERIODER = [
-  ['forrige','Forrige måned'], ['denne','Denne måneden'], ['tre','Siste 3 mnd'],
-  ['seks','Siste 6 mnd'], ['iaar','Hittil i år'], ['ifjor','I fjor'], ['egen','Egendefinert'],
-];
+const DP_PERIODER_HOVED = [['forrige','Forrige måned'], ['denne','Denne måneden'], ['tre','Siste 3 mnd']];
+const DP_PERIODER_MER = [['seks','Siste 6 mnd'], ['iaar','Hittil i år'], ['ifjor','I fjor'], ['egen','Egendefinert']];
+const DP_GRUPPER = ['Medlemsbrev','Aktivitet','Innhold','Gradering','Oppfølging','Økonomi','Medlemmer'];
+const DP_ETIKETT = {fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:7};
+
+// ⓘ som viser forklaringen ved trykk — hover finnes ikke på mobil.
+function DpInfo({ children }){
+  const [apen, setApen]=useDp(false);
+  return (
+    <>
+      <button type="button" onClick={()=>setApen(v=>!v)} aria-expanded={apen} aria-label="Forklaring"
+        style={{border:'none', background:'none', cursor:'pointer', color:'var(--text-mut)', fontSize:13, padding:'0 4px', lineHeight:1}}>ⓘ</button>
+      {apen && <div className="dim" style={{fontSize:11.5, lineHeight:1.6, margin:'4px 0 8px', flexBasis:'100%'}}>{children}</div>}
+    </>
+  );
+}
 
 function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskler }){
-  const [preset, setPreset]=useDp('trener');
-  // Forhåndsvalget rapporten bygger på. Beholdes når man huker av flere
-  // seksjoner, så tittelen ikke faller tilbake til «Rapport» — det gjorde at
-  // trener- og medlemsrapporten fikk samme overskrift og ble forvekslet.
+  // basis = forhåndsvalget rapporten bygger på; tilpasset = noe er huket av
+  // eller på etter at det ble valgt (tittelen beholdes uansett).
   const [basis, setBasis]=useDp('trener');
+  const [tilpasset, setTilpasset]=useDp(false);
   const [periode, setPeriode]=useDp('forrige');
   const [egenFra, setEgenFra]=useDp(()=>mrSkyv(new Date().toISOString().slice(0,7), -2));
   const [egenTil, setEgenTil]=useDp(()=>new Date().toISOString().slice(0,7));
-  const [valgt, setValgt]=useDp(()=>new Set(RAPPORT_PRESETS[0].seksjoner));
+  const [valgt, setValgt]=useDp(()=>new Set(RAPPORT_PRESETS.find(x=>x.key==='trener').seksjoner));
+  const [visFlere, setVisFlere]=useDp(false);
+  const [visMer, setVisMer]=useDp(false);
+  const [visTilpass, setVisTilpass]=useDp(false);
+  const [visNedlast, setVisNedlast]=useDp(false);
   // Bytte av medlemstype (fra medlemsimporten) — til «intro → medlem».
   const { kategoriBytter } = useMembers();
   const [sessions, setSessions]=useDp(null);
@@ -169,52 +188,72 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
     DASH_API.fetchVipps().then(setVipps).catch(()=>setVipps({months:[]}));
   }, [isStyre]);
 
-  function velgPreset(p){
-    setPreset(p.key);
-    setBasis(p.key);
-    setPeriode(p.periode);
-    setValgt(new Set(p.seksjoner));
+  const medlemModus = basis==='medlem';
+  const seksjonAv = k => RAPPORT_SEKSJONER.find(s => s.key===k);
+  // Låst: interne seksjoner i medlemsrapporten.
+  const last = s => medlemModus && !!s.intern;
+
+  function velgPreset(pr){
+    setBasis(pr.key);
+    setTilpasset(false);
+    setPeriode(pr.periode);
+    setValgt(new Set(pr.seksjoner));
+    if(!pr.flere) setVisFlere(false);
   }
-  function toggle(key){
+  function toggle(s){
+    if(last(s)) return;
     setValgt(prev=>{
       const n=new Set(prev);
-      if(n.has(key)) n.delete(key); else n.add(key);
+      if(n.has(s.key)) n.delete(s.key); else n.add(s.key);
       return n;
     });
-    setPreset('egen');
+    setTilpasset(true);
   }
 
   const p=mrPeriode(periode, egenFra, egenTil);
   const gyldig=mrMndListe(p.fra, p.til).length>0;
   const synlige=RAPPORT_SEKSJONER.filter(s => !s.styre || isStyre);
-  const periodeSeksjoner=synlige.filter(s => s.periode);
-  const naaSeksjoner=synlige.filter(s => !s.periode);
-  const antValgt=synlige.filter(s => valgt.has(s.key)).length;
-  const intern=mrErIntern([...valgt]);
+  // Dobbel sikring: i medlemsmodus sendes aldri en intern seksjon videre.
+  const valgte=[...valgt].filter(k => { const s=seksjonAv(k); return s && !last(s); });
+  // Kommentaren styres av tekstfeltet, ikke av en avkrysningsboks.
+  const iLista=synlige.filter(s => s.key!=='kommentar');
+  const antValgt=iLista.filter(s => valgte.includes(s.key)).length;
+  const intern=mrErIntern(valgte);
+  const pre=RAPPORT_PRESETS.find(x=>x.key===basis);
+  const tittel=()=> pre? pre.navn : 'Rapport';
+  const filnavn=gyldig ? mrFilnavn(tittel(), { fra:p.fra, til:p.til }, valgte)+'.pdf' : '';
+  const klar=gyldig && antValgt>0 && sessions!==null;
 
   function byggData(){
     return buildRapportData(p.fra, p.til, {
       members, sessions: sessions||[], live, departed, okonomi, vipps, kpis, terskler, tekster, kategoriBytter,
     });
   }
-  function tittel(){
-    const pre=RAPPORT_PRESETS.find(x=>x.key===basis);
-    return pre? pre.navn : 'Rapport';
-  }
-  function lag(){ openRapport(byggData(), [...valgt], tittel()); }
-  // Samme utvalg, samme periode — men som regneark. Nyttig når tallene skal
-  // sorteres eller regnes videre på, ikke leses.
-  function lagCSV(){ lastNedRapportCSV(byggData(), [...valgt], tittel()); }
-  // Ekte regneark: én fane pr. seksjon, autofilter, fryst overskriftsrad.
-  function lagXlsx(){ lastNedRapportXlsx(byggData(), [...valgt], tittel()); }
+  function lag(){ openRapport(byggData(), valgte, tittel()); }
+  // Samme utvalg, samme periode — men som regneark.
+  function lagCSV(){ lastNedRapportCSV(byggData(), valgte, tittel()); setVisNedlast(false); }
+  function lagXlsx(){ lastNedRapportXlsx(byggData(), valgte, tittel()); setVisNedlast(false); }
 
-  const rute=(s)=>(
-    <label key={s.key} style={{display:'flex', alignItems:'flex-start', gap:8, padding:'5px 0', fontSize:12.5, cursor:'pointer'}}>
-      <input type="checkbox" checked={valgt.has(s.key)} onChange={()=>toggle(s.key)} style={{marginTop:2}}/>
-      <span>{s.navn}<span className="dim" style={{fontSize:11, marginLeft:6}}>{s.gruppe}</span>
-        {s.intern && <span style={{fontSize:11, marginLeft:6, color:'var(--coral-ink)', fontWeight:700}}>intern</span>}</span>
-    </label>
-  );
+  const hoved=RAPPORT_PRESETS.filter(x=>!x.flere), flere=RAPPORT_PRESETS.filter(x=>x.flere);
+  const flereAktiv=flere.find(x=>x.key===basis);
+  const merAktiv=DP_PERIODER_MER.some(([v])=>v===periode);
+
+  // Seksjonene gruppert etter tema, i fast rekkefølge.
+  const grupper=DP_GRUPPER.concat([...new Set(iLista.map(s=>s.gruppe))].filter(g=>!DP_GRUPPER.includes(g)))
+    .map(g=>({ g, liste:iLista.filter(s=>s.gruppe===g) })).filter(x=>x.liste.length);
+  const merke=(tekst, farge)=> <span style={{fontSize:10.5, marginLeft:6, fontWeight:700, color:farge, whiteSpace:'nowrap'}}>{tekst}</span>;
+  const rute=(s)=>{
+    const l=last(s);
+    return (
+      <label key={s.key} title={l? 'Intern seksjon — kan ikke tas med i medlemsrapporten' : ''}
+        style={{display:'flex', alignItems:'flex-start', gap:8, padding:'4px 0', fontSize:12.5, cursor:l?'not-allowed':'pointer', opacity:l?0.45:1}}>
+        <input type="checkbox" checked={!l && valgt.has(s.key)} disabled={l} onChange={()=>toggle(s)} style={{marginTop:2}}/>
+        <span>{s.navn}
+          {!s.periode && merke('per i dag', 'var(--blue-ink)')}
+          {s.intern && merke(l? 'intern · låst' : 'intern', 'var(--coral-ink)')}</span>
+      </label>
+    );
+  };
 
   return (
     <div className="dlg-body">
@@ -223,79 +262,112 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
         <button className="btn ghost" style={{fontSize:12, padding:'4px 10px'}} onClick={()=>setHentForsok(n=>n+1)}>Prøv igjen</button>
       </div>}
 
-      <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:7}}>Forhåndsvalg</div>
-      <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
-        {RAPPORT_PRESETS.map(x=>(
-          <button key={x.key} className={'btn '+(preset===x.key?'primary':'outline')+' sm'}
-            title={x.hint} onClick={()=>velgPreset(x)}>{x.navn}</button>
+      <div style={DP_ETIKETT}>Forhåndsvalg</div>
+      <div style={{display:'flex', gap:8, flexWrap:'wrap', alignItems:'center', marginBottom: visFlere? 8 : 16}}>
+        {hoved.map(x=>(
+          <button key={x.key} className={'btn '+(basis===x.key?'primary':'outline')+' sm'}
+            title={x.hint} onClick={()=>velgPreset(x)}>{x.knapp || x.navn}</button>
         ))}
-        {preset==='egen' && <span className="dim" style={{fontSize:11, alignSelf:'center'}}>Egendefinert</span>}
+        <button className={'btn '+(flereAktiv?'primary':'ghost')+' sm'} onClick={()=>setVisFlere(v=>!v)} aria-expanded={visFlere}>
+          {flereAktiv? flereAktiv.navn : 'Flere'} {visFlere?'▴':'▾'}
+        </button>
+        {tilpasset && <span className="dim" style={{fontSize:11}}>tilpasset</span>}
       </div>
+      {visFlere && (
+        <div style={{display:'flex', gap:8, flexWrap:'wrap', marginBottom:16}}>
+          {flere.map(x=>(
+            <button key={x.key} className={'btn '+(basis===x.key?'primary':'outline')+' sm'}
+              title={x.hint} onClick={()=>velgPreset(x)}>{x.navn}</button>
+          ))}
+        </div>
+      )}
 
-      <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:7}}>Periode</div>
-      <div className="chips" style={{marginBottom:10, flexWrap:'wrap'}}>
-        {DP_PERIODER.map(([v,l])=>(
+      <div style={{...DP_ETIKETT, display:'flex', alignItems:'center', flexWrap:'wrap'}}>
+        Periode
+        <DpInfo>Perioden regnes i hele måneder — økonomi og oppmøte pr. medlem lagres månedsvis, så en dag-presis periode ville gitt tall som ikke summerer opp. Øktlista er dag-eksakt.</DpInfo>
+      </div>
+      <div className="chips" style={{marginBottom:8, flexWrap:'wrap'}}>
+        {DP_PERIODER_HOVED.map(([v,l])=>(
           <button key={v} className={'chip'+(periode===v?' active':'')} onClick={()=>setPeriode(v)}>{l}</button>
         ))}
+        <button className={'chip'+(merAktiv?' active':'')} onClick={()=>setVisMer(v=>!v)} aria-expanded={visMer||merAktiv}>
+          {merAktiv? DP_PERIODER_MER.find(([v])=>v===periode)[1] : 'Mer'} {(visMer||merAktiv)?'▴':'▾'}
+        </button>
       </div>
+      {(visMer || merAktiv) && (
+        <div className="chips" style={{marginBottom:8, flexWrap:'wrap'}}>
+          {DP_PERIODER_MER.map(([v,l])=>(
+            <button key={v} className={'chip'+(periode===v?' active':'')} onClick={()=>setPeriode(v)}>{l}</button>
+          ))}
+        </div>
+      )}
       {periode==='egen' && (
-        <div style={{display:'flex', gap:8, alignItems:'center', marginBottom:10, fontSize:12}}>
+        <div style={{display:'flex', gap:8, alignItems:'center', marginBottom:8, fontSize:12}}>
           <input type="month" value={egenFra} onChange={e=>setEgenFra(e.target.value)} className="mnd-inp"/>
           <span className="dim">til</span>
           <input type="month" value={egenTil} onChange={e=>setEgenTil(e.target.value)} className="mnd-inp"/>
         </div>
       )}
-      <div className="dim" style={{fontSize:11, marginBottom:18, lineHeight:1.6}}>
+      <div className="dim" style={{fontSize:11.5, marginBottom:16}}>
         {gyldig
-          ? <>Rapporten dekker <strong>{mrMndNavn(p.fra)}</strong>{p.fra!==p.til && <> til <strong>{mrMndNavn(p.til)}</strong></>}.
-              Perioden regnes i hele måneder — økonomi og oppmøte pr. medlem lagres månedsvis, så en dag-presis periode ville gitt tall som ikke summerer opp. Øktlista er dag-eksakt.</>
+          ? <>Dekker <strong>{mrMndNavn(p.fra)}</strong>{p.fra!==p.til && <> til <strong>{mrMndNavn(p.til)}</strong></>}</>
           : <span style={{color:'var(--coral-ink)'}}>Fra-måneden må være før eller lik til-måneden.</span>}
       </div>
 
-      <div className="two-col" style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:22}}>
-        <div>
-          <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:5}}>Følger perioden</div>
-          {periodeSeksjoner.map(rute)}
-        </div>
-        <div>
-          <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:5}}>Slik det ser ut i dag</div>
-          {naaSeksjoner.map(rute)}
-          <div className="dim" style={{fontSize:11, marginTop:8, lineHeight:1.6}}>
-            Disse er øyeblikksbilder. Registeret overskrives ved hver import, så vi kan ikke vite
-            hvordan beltefordelingen så ut i mars — datovalget over gjelder dem ikke.
-          </div>
-        </div>
-      </div>
-
-      {valgt.has('kommentar') && (
-        <div style={{marginTop:18}}>
-          <div style={{fontSize:11, textTransform:'uppercase', letterSpacing:'.12em', color:'var(--text-mut)', marginBottom:7}}>Kommentar</div>
+      {medlemModus && (
+        <div style={{marginBottom:16}}>
+          <div style={DP_ETIKETT}>Kommentar nederst på side 2</div>
           <textarea value={tekster.kommentar} onChange={e=>endreTekst(e.target.value)} rows={3}
-            placeholder="Neste måned, datoer, arrangementer … (vises nederst på side 2)"
+            placeholder="Neste måned, datoer, arrangementer … Står feltet tomt, vises ingen kommentar."
             style={{width:'100%', fontSize:13, fontFamily:'inherit', padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', resize:'vertical'}}/>
-          <div className="dim" style={{fontSize:11, marginTop:4}}>Står feltet tomt, vises ingen kommentar. Teksten huskes i denne nettleseren til du endrer den.</div>
         </div>
       )}
 
-      <div className="modal-foot" style={{marginTop:20, alignItems:'center', justifyContent:'space-between'}}>
-        <span style={{fontSize:11, lineHeight:1.5}}>
-          <span className="dim">{sessions===null ? 'Henter økter …' : `${antValgt} ${antValgt===1?'seksjon':'seksjoner'} valgt`}</span>
-          {antValgt>0 && <><br/>{intern
-            ? <strong style={{color:'var(--coral-ink)'}}>INTERN – kun for trenere og styre</strong>
-            : <strong style={{color:'var(--green-ink)'}}>Kan deles med medlemmene</strong>}</>}
+      <button type="button" onClick={()=>setVisTilpass(v=>!v)} aria-expanded={visTilpass}
+        style={{border:'none', background:'none', padding:0, cursor:'pointer', fontSize:13, fontWeight:700, color:'var(--ink)', fontFamily:'inherit'}}>
+        Tilpass innhold {visTilpass?'▴':'▾'} <span className="dim" style={{fontWeight:400, fontSize:12}}>({antValgt} {antValgt===1?'seksjon':'seksjoner'} valgt)</span>
+      </button>
+      {visTilpass && (
+        <div style={{marginTop:10}}>
+          <div className="dim" style={{fontSize:11.5, display:'flex', alignItems:'center', flexWrap:'wrap', marginBottom:6}}>
+            {medlemModus ? 'Interne seksjoner er låst i medlemsrapporten.' : 'Seksjoner merket intern gjør rapporten intern.'}
+            <span style={{marginLeft:8}}>«per i dag»</span>
+            <DpInfo>Øyeblikksbilder: registeret overskrives ved hver import, så vi kan ikke vite hvordan for eksempel beltefordelingen så ut i mars. Perioden over gjelder ikke dem.</DpInfo>
+          </div>
+          <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(230px, 1fr))', gap:'6px 22px'}}>
+            {grupper.map(({g, liste})=>(
+              <div key={g}>
+                <div style={{...DP_ETIKETT, marginTop:8, marginBottom:2}}>{g}</div>
+                {liste.map(rute)}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="modal-foot" style={{marginTop:20, alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:10}}>
+        <span style={{fontSize:11.5, lineHeight:1.5, minWidth:0}}>
+          {sessions===null ? <span className="dim">Henter økter …</span>
+            : antValgt===0 ? <span className="dim">Ingen seksjoner valgt</span>
+            : <>
+                <span style={{fontWeight:700, wordBreak:'break-all'}}>{filnavn}</span>
+                {medlemModus && <span className="dim"> · 2 sider</span>}<br/>
+                {intern
+                  ? <strong style={{color:'var(--coral-ink)'}}>INTERN – kun for trenere og styre</strong>
+                  : <strong style={{color:'var(--green-ink)'}}>Kan deles med medlemmene</strong>}
+              </>}
         </span>
-        <span style={{display:'flex', gap:8}}>
-          <button className="btn outline" disabled={!gyldig || !antValgt || sessions===null} onClick={lagXlsx}
-            title="Ekte Excel-fil: én fane pr. seksjon, autofilter og fryst overskriftsrad">
-            ⤓ Excel
-          </button>
-          <button className="btn ghost" disabled={!gyldig || !antValgt || sessions===null} onClick={lagCSV}
-            title="Flat CSV (semikolon, UTF-8). Bruk Excel-knappen om kolonnene ikke deler seg riktig.">
-            CSV
-          </button>
-          <button className="btn primary" disabled={!gyldig || !antValgt || sessions===null} onClick={lag}>
-            Åpne rapport
-          </button>
+        <span style={{display:'flex', gap:8, flexWrap:'wrap', justifyContent:'flex-end'}}>
+          {visNedlast ? <>
+            <button className="btn outline" disabled={!klar} onClick={lagXlsx}
+              title="Ekte Excel-fil: én fane pr. seksjon, autofilter og fryst overskriftsrad">⤓ Excel</button>
+            <button className="btn outline" disabled={!klar} onClick={lagCSV}
+              title="Flat CSV (semikolon, UTF-8). Bruk Excel om kolonnene ikke deler seg riktig.">⤓ CSV</button>
+            <button className="btn ghost" onClick={()=>setVisNedlast(false)} aria-label="Lukk nedlastingsvalg">✕</button>
+          </> : (
+            <button className="btn ghost" disabled={!klar} onClick={()=>setVisNedlast(true)}>Last ned som ▾</button>
+          )}
+          <button className="btn primary" disabled={!klar} onClick={lag}>Åpne rapport (PDF)</button>
         </span>
       </div>
     </div>
