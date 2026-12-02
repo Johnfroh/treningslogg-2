@@ -1671,5 +1671,6 @@ Object.assign(window, {
   HendelseTegnforklaring, Avstemming, OmDataene, Fordelinger, KohortSeksjon, Funnel,
   blendedWeeklyEntries, liveSince, liveSessionsSince, histMaxWeek, liveGruppeStats,
   ukeEtikett, isoUkenr, hexA, dataPeriode, freshnessSources, aarSerie, AAR_NA, COLORS,
+  oktHarInnhold,
 });
 root.render(<MembersProvider><App /></MembersProvider>);

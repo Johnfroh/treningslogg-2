@@ -311,6 +311,8 @@ const RAPPORT_SEKSJONER = [
   { key:'okter',    gruppe:'Aktivitet',  navn:'Oppmøte pr. fast økt',          periode:true },
   { key:'grupper',  gruppe:'Aktivitet',  navn:'Pr. gruppe (gi/nogi/junior)',   periode:true },
   { key:'oktliste', gruppe:'Aktivitet',  navn:'Alle økter — detaljliste',      periode:true },
+  { key:'tema',     gruppe:'Innhold',    navn:'Temaer trent i perioden',       periode:true },
+  { key:'innhold',  gruppe:'Innhold',    navn:'Innhold pr. økt — hva ble trent',periode:true },
   { key:'gradert',  gruppe:'Gradering',  navn:'Gradert i perioden',            periode:true },
   { key:'aktivitet',gruppe:'Gradering',  navn:'Aktivitet siden sist gradering',periode:true },
   { key:'sluttet',  gruppe:'Oppfølging', navn:'Sluttet i perioden',            periode:true },
@@ -334,6 +336,9 @@ const RAPPORT_PRESETS = [
   { key:'medlem', navn:'Medlemsoppdatering', periode:'forrige',
     hint:'Forrige måned · topp oppmøte, graderinger og fremgang — til medlemmene',
     seksjoner:['hoydepkt','topp','fremgang','gratulerer','ukedager'] },
+  { key:'innhold', navn:'Innholdsrapport', periode:'forrige',
+    hint:'Forrige måned · temaer og hva som ble trent på hver økt',
+    seksjoner:['tema','innhold'] },
   { key:'striper', navn:'Stripeliste', periode:'denne',
     hint:'Alle som får striper · antall og tid siden forrige',
     seksjoner:['striper'] },
@@ -544,6 +549,8 @@ function buildRapportData(fra, til, ctx){
   const okSum=okRader.reduce((a,r)=>({kont:a.kont+r.kont, but:a.but+r.but, div:a.div+r.div, sum:a.sum+r.sum}),
     {kont:0,but:0,div:0,sum:0});
 
+  const innhold=mrInnhold(okter);
+
   return {
     fra, til, mnd, antMnd, periodeNavn: mrPeriodeNavn(fra, til),
     forrigeNavn: mrPeriodeNavn(fFra, fTil),
@@ -560,7 +567,65 @@ function buildRapportData(fra, til, ctx){
     stilleUker, introUker,
     attFrom, umatchede: (live && live.unmatched) || 0,
     okRader, okSum, harOkonomi: Object.keys(okM).length>0 || vipps.length>0,
-    kpis,
+    kpis, innhold,
+  };
+}
+
+/* ---------- Innhold: hva ble trent i perioden ----------
+   Samme kilde og samme regler som Innhold-fanen i dashboardet:
+   - «Har innhold» = innholdstekst eller temaer (oktHarInnhold). Tittel alene
+     teller ikke — importerte økter får klassenavnet fra Spond som tittel.
+   - Kjernetemaene (posisjon + handling), etikettene og ordtellingen fra
+     innholdsteksten hentes fra innhold-grafer.jsx (IG_POS/IG_ACT/igOrd), så
+     rapporten og fanen aldri teller ulikt. Begge filene lastes etter denne,
+     men funksjonene her kjøres først når rapporten lages. */
+const mrHarInnhold = o => oktHarInnhold(o);
+function mrInnhold(okter){
+  const pos=IG_POS, act=IG_ACT;
+  const niva=new Set(IG_NIVA);
+  const kjerne = new Set(pos.concat(act));
+  const tagsAv = o => (o.tags||[]).map(t=>String(t||'').toLowerCase().trim()).filter(Boolean);
+
+  const med = okter.filter(mrHarInnhold);
+  // Pr. kjernetema: antall økter, første og siste gang i perioden.
+  const tema={};
+  pos.concat(act).forEach(k=>{ tema[k]={ key:k, navn:igEtikett(k), okter:0, forst:'', sist:'' }; });
+  const egne={};
+  okter.forEach(o=>{
+    tagsAv(o).forEach(t=>{
+      if(tema[t]){
+        const e=tema[t]; e.okter++;
+        if(!e.forst || o.date<e.forst) e.forst=o.date;
+        if(!e.sist || o.date>e.sist) e.sist=o.date;
+      } else if(!niva.has(t)){
+        egne[t]=(egne[t]||0)+1;
+      }
+    });
+  });
+  const temaRad = k => ({ ...tema[k], andel: med.length ? tema[k].okter/med.length : 0 });
+  const posListe=pos.map(temaRad), actListe=act.map(temaRad);
+  const underdekket=pos.concat(act).filter(k=>!tema[k].okter).map(igEtikett);
+  const egneTags=Object.keys(egne).map(t=>({ tag:t, okter:egne[t] }))
+    .sort((a,b)=> b.okter-a.okter || a.tag.localeCompare(b.tag,'nb'));
+  // Mest nevnte ord og uttrykk i innholdsteksten (ordskyens telling).
+  const ord=igOrd(okter).filter(e=>!e.tag).slice(0,25);
+
+  // Pr. økttype: alle økter med innhold, kronologisk. Økter uten innhold
+  // telles, men listes ikke i den trykte rapporten (de står i CSV/Excel).
+  const typeB={};
+  okter.forEach(o=>{
+    const e=typeB[o.oktType]||(typeB[o.oktType]={ type:o.oktType, alle:0, liste:[] });
+    e.alle++;
+    if(mrHarInnhold(o)) e.liste.push(o);
+  });
+  const prType=Object.keys(typeB).map(k=>typeB[k])
+    .sort((a,b)=> mrTypeRang(a.type)-mrTypeRang(b.type));
+
+  return {
+    okter: okter.length, med: med.length, uten: okter.length-med.length,
+    posListe, actListe, underdekket, egneTags, ord, prType,
+    kjerne: o => tagsAv(o).filter(t=>kjerne.has(t)).map(igEtikett),
+    egne: o => tagsAv(o).filter(t=>!kjerne.has(t) && !niva.has(t)),
   };
 }
 
@@ -709,6 +774,51 @@ const MR_RENDER = {
     return mrSeksjon('Alle økter — detaljliste', d.okter.length+' økter',
       `<table><thead><tr><th>Dato</th><th>Tid</th><th>Økttype</th><th>Økt</th><th>Trener</th><th class="num">Oppmøte</th></tr></thead><tbody>${rader}</tbody></table>` +
       (d.utenTall>0? '<div class="note">Rader med lys bakgrunn mangler oppmøtetall. De er talt som avholdte økter, men holdes utenfor snittet.</div>':''), true);
+  },
+  tema(d){
+    const x=d.innhold;
+    if(!x.okter) return mrSeksjon('Temaer trent i perioden','',mrTom('Ingen økter i perioden.'));
+    const kort=(v,l)=>`<div class="kpi"><div class="kv">${v}</div><div class="kl">${l}</div></div>`;
+    const sist=r=> r.sist? mrDagMnd(r.sist) : '—';
+    const tabell=(tittel,l)=> `<h3>${tittel}</h3><table><tbody>` + l.map(r=>
+      `<tr><td><strong>${mrEsc(r.navn)}</strong></td>` +
+      `<td style="width:38%"><span class="bt" style="display:block"><span class="bf" style="width:${Math.round(r.andel*100)}%;background:var(--accent)"></span></span></td>` +
+      `<td class="num">${r.okter||'<span class="mangel">0</span>'}</td><td class="num dim">${mrEsc(sist(r))}</td></tr>`).join('') +
+      `</tbody></table>`;
+    const egne=x.egneTags.slice(0,30).map(t=>`${mrEsc(t.tag)} <span class="dim">(${t.okter})</span>`).join(' · ');
+    const ord=x.ord.map(e=>`${mrEsc(e.ord)} <span class="dim">(${e.n})</span>`).join(' · ');
+    return `<div class="sec"><h2>Temaer trent i perioden<small>${mrEsc(d.periodeNavn)}</small></h2>
+      <div class="kpis">${kort(mrNf(x.okter),'økter')}${kort(mrNf(x.med),'med innhold')}${kort(mrNf(x.uten),'uten innhold')}${kort(mrNf(x.underdekket.length),'temaer ikke trent')}</div>
+      <div class="two" style="margin-top:18px"><div>${tabell('Posisjoner',x.posListe)}</div><div>${tabell('Handlinger',x.actListe)}</div></div>
+      <div class="note">Tallet er antall økter merket med temaet; søylen er andelen av økter med innhold. Siste kolonne er siste gang i perioden.` +
+      (x.underdekket.length? ` <strong>Ikke trent:</strong> ${mrEsc(x.underdekket.join(', '))}.`:'') +
+      (x.uten? ` ${x.uten} ${x.uten===1?'økt':'økter'} mangler innhold og er ikke med i temaene.`:'') + `</div>` +
+      (egne? `<h3 style="margin-top:18px">Egne tags</h3><div style="font-size:12.5px;line-height:1.9">${egne}</div>`:'') +
+      (ord? `<h3 style="margin-top:18px">Mest nevnt i innholdsteksten</h3><div style="font-size:12.5px;line-height:1.9">${ord}</div>
+        <div class="note">Antall økter ordet eller uttrykket står i. Småord og kjernetemaene er tatt ut.</div>`:'') +
+      `</div>`;
+  },
+  innhold(d){
+    const x=d.innhold;
+    if(!x.med) return mrSeksjon('Innhold pr. økt','',mrTom(x.okter? 'Ingen av øktene i perioden har registrert innhold.' : 'Ingen økter i perioden.'), true);
+    const blokker=x.prType.map(g=>{
+      const rader=g.liste.map(o=>{
+        const kj=x.kjerne(o), eg=x.egne(o);
+        const tags=kj.concat(eg).map(t=>`<span class="tg">${mrEsc(t)}</span>`).join('');
+        return `<tr><td class="dim" style="white-space:nowrap;vertical-align:top">${mrEsc(mrDagMnd(o.date))}${o.time?'<br>'+mrEsc(o.time):''}</td>` +
+          `<td style="vertical-align:top">${o.title?`<strong>${mrEsc(o.title)}</strong>`:''}` +
+          (o.content? `<div class="inn">${mrEsc(o.content)}</div>`:'') +
+          (tags? `<div style="margin-top:4px">${tags}</div>`:'') + `</td>` +
+          `<td class="dim" style="vertical-align:top">${mrEsc(o.trainer||'')}</td></tr>`;
+      }).join('');
+      const mangler=g.alle-g.liste.length;
+      return `<h3 style="margin-top:18px">${mrEsc(g.type)} · ${g.liste.length} av ${g.alle} ${g.alle===1?'økt':'økter'} med innhold</h3>` +
+        (rader? `<table><thead><tr><th style="width:70px">Dato</th><th>Økt og innhold</th><th style="width:90px">Trener</th></tr></thead><tbody>${rader}</tbody></table>`
+              : mrTom('Ingen registrert innhold.')) +
+        (rader && mangler? `<div class="note">+ ${mangler} ${mangler===1?'økt':'økter'} uten registrert innhold.</div>`:'');
+    }).join('');
+    return mrSeksjon('Innhold pr. økt', `${x.med} av ${x.okter} økter med innhold · pr. økttype, eldst først`, blokker +
+      '<div class="note">Innhold = trenerens innholdstekst eller temaer, slik de er ført i kalenderen. Økter uten innhold er med i Excel/CSV-uttrekket.</div>', true);
   },
   intro(d){
     const rader=d.intro.map(m=>
@@ -937,6 +1047,25 @@ const MR_TABELL = {
       o.timeplan?'timeplan':(o.antatt?'tidligere økter':'tag/gruppe'), o.group||'',
       o.title||'', o.trainer||'', (o.attendance==null||o.attendance==='')? '' : Number(o.attendance)]),
   }),
+  tema: d => {
+    const x=d.innhold;
+    const rad=(art,r)=>[art, r.navn, r.okter, Math.round(r.andel*100), mrDato(r.forst), mrDato(r.sist)];
+    return {
+      kolonner:['Art','Tema','Økter','Andel av økter med innhold (%)','Første gang','Siste gang'],
+      rader:x.posListe.map(r=>rad('Posisjon',r)).concat(x.actListe.map(r=>rad('Handling',r)),
+        x.egneTags.map(t=>['Egen tag', t.tag, t.okter, x.med? Math.round(t.okter/x.med*100) : 0, '', '']),
+        x.ord.map(e=>['Nevnt i tekst', e.ord, e.n, x.med? Math.round(e.n/x.med*100) : 0, '', ''])),
+    };
+  },
+  innhold: d => {
+    const x=d.innhold;
+    return {
+      kolonner:['Dato','Ukedag','Tid','Økttype','Gruppe','Trener','Tittel','Innhold','Kjernetemaer','Egne tags','Har innhold','Oppmøte'],
+      rader:d.okter.map(o=>[mrDato(o.date), MR_UKEDAG[mrUkedag(o.date)], o.time||'', o.oktType, o.group||'',
+        o.trainer||'', o.title||'', String(o.content||'').trim(), x.kjerne(o).join(', '), x.egne(o).join(', '),
+        mrHarInnhold(o)?'ja':'nei', (o.attendance==null||o.attendance==='')? '' : Number(o.attendance)]),
+    };
+  },
   gradert: d => ({
     kolonner:['Dato','Navn','Kategori','Til belte','Striper','Type','Gradert av'],
     rader:d.gradert.map(g=>[mrDato(g.dato), g.navn, g.kategori||'', g.belt||'', g.stripes,
@@ -1100,6 +1229,8 @@ function buildRapportHTML(d, valgte, tittel){
   .gulv{ color:var(--accent-ink); font-weight:800; }
   .prikk{ letter-spacing:2px; font-size:13px; }
   .fra{ font-size:10px; }
+  .inn{ font-size:12px; line-height:1.55; margin-top:3px; white-space:pre-wrap; }
+  .tg{ display:inline-block; font-size:10.5px; font-weight:600; color:var(--accent-ink); background:#F4F3FB; border-radius:6px; padding:1px 7px; margin:0 4px 2px 0; }
   .brow{ display:flex; align-items:center; gap:10px; margin:7px 0; font-size:12.5px; }
   .bl{ width:140px; } .bv{ width:46px; text-align:right; font-weight:700; }
   .bt{ flex:1; height:14px; background:#F4F3FB; border-radius:7px; overflow:hidden; }
