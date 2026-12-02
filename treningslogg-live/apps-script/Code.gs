@@ -662,9 +662,9 @@ function dashMaskMember_(m) {
 // som fortsatt er medlemmer, så radene brukes KUN til tellingen pr. medlem
 // (oppmøter totalt og siden gradering) — ikke til økter, trender eller
 // trener-appen, der de som har sluttet ville manglet og kurvene blitt feil.
-// Bare datoer før `foer` (første ordinære oppmøte i Sheets) telles, så en
-// overlappende eksport aldri dobbelttelles. Fanen opprettes ikke her:
-// mangler den, er alt som før.
+// Hvilke rader som TELLER når kalenderen også har data, avgjøres pr. dato i
+// dashHistorikkSomTeller_. `foer` (valgfri) kutter alt fra og med en dato.
+// Fanen opprettes ikke her: mangler den, er alt som før.
 function dashAttHistorikk_(foer, idx) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAMES.dashAttHistorikk);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -684,12 +684,41 @@ function dashAttHistorikk_(foer, idx) {
   });
 }
 
+// Historikkrader som skal TELLE, pr. medlem pr. dato: det største av
+// kalenderen (oppmøterader i Sheets) og historikken den dagen. Historikken
+// legger bare til det kalenderen mangler den dagen.
+// Før gjaldt én felles grense: første dato med oppmøte i kalenderen. Da
+// juniorøkter fra september 2025 ble importert i kalenderen, flyttet grensen
+// seg dit for ALLE, og de voksnes historikk fra september til januar falt
+// ut (~850 oppmøter). Pr. dato kan ingenting telles dobbelt eller falle ut,
+// uansett hvor langt tilbake kalenderen går for en gruppe.
+function dashHistorikkSomTeller_(attRows, sById, idx) {
+  const kal = {};
+  const sett = {};
+  attRows.forEach(a => {
+    const id = a.memberId || dashResolveMemberId(a.memberName, idx);
+    const s0 = sById[a.sessionId];
+    if (!id || !s0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(s0.date || ''))) return;
+    const k = id + '|' + a.sessionId;
+    if (sett[k]) return;
+    sett[k] = true;
+    kal[id + '|' + s0.date] = (kal[id + '|' + s0.date] || 0) + 1;
+  });
+  const sett2 = {};
+  return dashAttHistorikk_('', idx).filter(h => {
+    const k = h.memberId + '|' + h.date;
+    sett2[k] = (sett2[k] || 0) + 1;
+    return sett2[k] > (kal[k] || 0);
+  });
+}
+
 // ─── Import av oppmøtehistorikk (Spond-rutenett for eldre perioder) ─────
-// Legger rader i dash_att_historikk — ikke i økter/oppmøte. Grunnen: første
-// dato med oppmøte i Sheets er grensen for når historikken slutter å telle
-// (dashAttFoerste_). Gamle økter importert som vanlig oppmøte ville flyttet
-// grensen bakover, og voksenhistorikken etter den ville falt ut.
-// Bare rader FØR grensen tas med (etter den ligger alt allerede i Sheets).
+// Legger rader i dash_att_historikk — ikke i økter/oppmøte (som ville
+// laget økter i kalenderen for gamle perioder).
+// En rad tas med bare når den legger til noe: har medlemmet allerede like
+// mange oppmøter i kalenderen den dagen, hoppes den over («finnes i
+// kalenderen»). Tellingen bruker det største av kalender og historikk pr.
+// dato (dashHistorikkSomTeller_), så ingenting telles dobbelt.
 // Samme person + dato + økt telles aldri to ganger: lik tittel (eller en av
 // dem uten tittel) og likt klokkeslett (eller ett av dem uten) = finnes fra før.
 // provekjoring: regn ut og returner, men skriv ingenting.
@@ -698,9 +727,20 @@ function dashAttHistorikkImport(rader, provekjoring) {
   const sessions = readSheet(SHEET_NAMES.sessions, SESSION_COLS, parseSessionRow);
   const sById = {};
   sessions.forEach(s => { sById[s.id] = s; });
-  const grense = dashAttFoerste_(readAttendance(), sById);
   const idag = ymd(new Date());
   const idx = dashMemberIndex();
+  // Kalenderen pr. medlem pr. dato (én pr. økt).
+  const kal = {};
+  const settK = {};
+  readAttendance().forEach(a => {
+    const idK = a.memberId || dashResolveMemberId(a.memberName, idx);
+    const s0 = sById[a.sessionId];
+    if (!idK || !s0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(s0.date || ''))) return;
+    if (settK[idK + '|' + a.sessionId]) return;
+    settK[idK + '|' + a.sessionId] = true;
+    kal[idK + '|' + s0.date] = (kal[idK + '|' + s0.date] || 0) + 1;
+  });
+  const dekket = {};   // id|dato → rader sett så langt (historikk + denne fila)
   const normT = t => String(t || '').toLowerCase().replace(/\*+\s*$/, '').replace(/\s+/g, ' ').trim();
   const normN = n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const person = (id, navn) => id ? 'id:' + id : 'n:' + normN(navn);
@@ -728,13 +768,23 @@ function dashAttHistorikkImport(rader, provekjoring) {
     const d = ymd(r && r.dato);
     if (!navn || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { ugyldig++; return; }
     if (d > idag) { framtid++; return; }
-    if (grense && d >= grense) { etterGrense++; return; }
     const tid = /^\d{1,2}:\d{2}$/.test(String(r.tid || '')) ? hm(String(r.tid)) : '';
     const tittel = String(r.tittel || '').trim().slice(0, 120);
     const id = dashResolveMemberId(navn, idx) || '';
     if (!id) umatchet[navn] = (umatchet[navn] || 0) + 1;
     const k = person(id, navn) + '|' + d;
     if (erDobbel(finnes[k], normT(tittel), tid)) { finnesFraFor++; return; }
+    // Dekket av kalenderen samme dag? (eksisterende historikk telles med)
+    if (id) {
+      const kd = id + '|' + d;
+      if (dekket[kd] === undefined) dekket[kd] = (finnes[k] || []).length;
+      dekket[kd]++;
+      if (dekket[kd] <= (kal[kd] || 0)) {
+        etterGrense++;
+        (finnes[k] || (finnes[k] = [])).push({ t: normT(tittel), tid: tid });   // sett — også om den står to ganger i fila
+        return;
+      }
+    }
     (finnes[k] || (finnes[k] = [])).push({ t: normT(tittel), tid: tid });   // også dubletter i fila
     nye.push([id, navn, d, tid, tittel, importId]);
     perAar[d.slice(0, 4)] = (perAar[d.slice(0, 4)] || 0) + 1;
@@ -749,8 +799,8 @@ function dashAttHistorikkImport(rader, provekjoring) {
       attHistorikkRader: eks.length + nye.length });
   }
   const umatchetNavn = Object.keys(umatchet).sort((a, b) => umatchet[b] - umatchet[a]);
-  return { provekjoring: !!provekjoring, grense: grense, nye: nye.length, finnes: finnesFraFor,
-    etterGrense: etterGrense, framtid: framtid, ugyldig: ugyldig, perAar: perAar,
+  return { provekjoring: !!provekjoring, nye: nye.length, finnes: finnesFraFor,
+    iKalenderen: etterGrense, etterGrense: etterGrense, framtid: framtid, ugyldig: ugyldig, perAar: perAar,
     umatchet: umatchetNavn.length, umatchetNavn: umatchetNavn.slice(0, 15), importId: provekjoring ? '' : importId };
 }
 
@@ -780,7 +830,7 @@ function _angreSisteHistorikkImport() {
 //   Pr. medlem  totalt (samme regel som profilen) og hvordan det er satt sammen
 //   Doble       medlem + dato med oppmøte på flere økter
 //   Økter       alle økter i kalenderen (uten innholdstekst), med oppmøterader
-//   Info        grense for historikken, regler, tidspunkt
+//   Info        regel, første dato i kalenderen, tidspunkt
 const KONTROLL_IKKE_TRENING = /dugnad|krafttak|gulvtrekk|veggmatter|møte|gradering|leir|klubbcamp|klubbsamling|konk|turnering|stevne|cup|avslutning|sosial|league/i;
 function kontrollErTrening_(tittel) {
   const t = String(tittel || '').toLowerCase();
@@ -796,10 +846,10 @@ function _kontrollOppmote() {
   sessions.forEach(x => { sById[x.id] = x; });
   const idx = dashMemberIndex();
   const attRows = readAttendance();
-  const grense = dashAttFoerste_(attRows, sById);
+  const forsteKalender = dashAttFoerste_(attRows, sById);
   const medlemmer = dashRows(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS).filter(r => r.id);
   const per = {};   // id → tellinger
-  const ny = () => ({ kal: 0, hist: 0, kalFoer: 0, kalFra: 0, kalFram: 0, ikkeTrening: 0, foerste: '', siste: '', datoer: {} });
+  const ny = () => ({ kal: 0, hist: 0, histOverlapp: 0, kalFoer: 0, kalFra: 0, kalFram: 0, ikkeTrening: 0, foerste: '', siste: '', datoer: {} });
   const merk = (e, d) => { if (!e.foerste || d < e.foerste) e.foerste = d; if (!e.siste || d > e.siste) e.siste = d; };
   // Kalenderen: én pr. medlem pr. økt — samme regel som profilen.
   const sett = {};
@@ -813,19 +863,20 @@ function _kontrollOppmote() {
     if (sett[k]) return;
     sett[k] = true;
     const e = per[id] || (per[id] = ny());
-    e.kal++;
-    if (s0.date > idag) e.kalFram++;
-    else if (s0.date < GRENSE_MAI) e.kalFoer++;
-    else e.kalFra++;
+    if (s0.date > idag) e.kalFram++;   // telles ikke (påmeldt er ikke oppmøtt)
+    else { e.kal++; if (s0.date < GRENSE_MAI) e.kalFoer++; else e.kalFra++; }
     if (!kontrollErTrening_(s0.title)) e.ikkeTrening++;
     merk(e, s0.date);
     (e.datoer[s0.date] || (e.datoer[s0.date] = [])).push({ s: s0, importert: a.importedAt || '', navn: a.memberName });
   });
-  dashAttHistorikk_(grense, idx).forEach(h => {
+  // Samme regel som profilen: historikken legger til det kalenderen mangler pr. dato.
+  dashHistorikkSomTeller_(attRows, sById, idx).forEach(h => {
     const e = per[h.memberId] || (per[h.memberId] = ny());
     e.hist++;
     merk(e, h.date);
   });
+  dashAttHistorikk_('', idx).forEach(h => { const e = per[h.memberId] || (per[h.memberId] = ny()); e.histOverlapp++; });
+  Object.keys(per).forEach(id => { per[id].histOverlapp -= per[id].hist; });
   const navnAv = {};
   medlemmer.forEach(m => { navnAv[String(m.id)] = { navn: String(m.navn || ''), kat: String(m.kategori || '') }; });
 
@@ -843,10 +894,10 @@ function _kontrollOppmote() {
     const e = per[id] || ny();
     const ekstra = Object.keys(e.datoer).reduce((n, d) => n + Math.max(0, e.datoer[d].length - 1), 0);
     const m = navnAv[id] || { navn: '(ikke i registeret)', kat: '' };
-    return [m.navn, id, m.kat, e.kal + e.hist, e.kal, e.hist, e.kalFoer, e.kalFra, e.kalFram, e.ikkeTrening, ekstra, e.foerste, e.siste];
+    return [m.navn, id, m.kat, e.kal + e.hist, e.kal, e.hist, e.histOverlapp, e.kalFoer, e.kalFra, e.kalFram, e.ikkeTrening, ekstra, e.foerste, e.siste];
   }).sort((a, b) => b[3] - a[3]);
-  skriv(pm, ['Navn', 'Medlems-id', 'Kategori', 'Totalt (som profilen)', 'Fra kalenderen', 'Fra historikken',
-    'Kalender før 4. mai 2026', 'Kalender fra 4. mai 2026', 'Kalender etter i dag', 'Ikke trening (i kalenderen)',
+  skriv(pm, ['Navn', 'Medlems-id', 'Kategori', 'Totalt (som profilen)', 'Fra kalenderen (til i dag)', 'Fra historikken (teller)',
+    'Historikk dekket av kalenderen', 'Kalender før 4. mai 2026', 'Kalender fra 4. mai 2026', 'Kalender etter i dag (teller ikke)', 'Ikke trening (i kalenderen)',
     'Ekstra økter samme dato', 'Første', 'Siste'], rader);
   // Doble
   const db = ss.insertSheet('Doble');
@@ -876,11 +927,11 @@ function _kontrollOppmote() {
   const info = ss.insertSheet('Info');
   skriv(info, ['Hva', 'Verdi'], [
     ['Generert', new Date().toISOString()],
-    ['Grense for historikken (første dato med oppmøte i kalenderen)', grense || '(ingen)'],
+    ['Første dato med oppmøte i kalenderen', forsteKalender || '(ingen)'],
     ['Oppmøterader i kalenderen', attRows.length],
     ['Økter i kalenderen', okRader.length],
     ['Medlemmer i registeret', medlemmer.length],
-    ['Regel', 'Totalt = én pr. medlem pr. økt i kalenderen (også fram i tid) + historikk før grensen — samme som profilen.'],
+    ['Regel', 'Totalt = pr. medlem pr. dato det største av kalenderen og historikken, til og med i dag — samme som profilen.'],
     ['Merk', 'Dette arket er en kopi til kontroll. Treningsloggen er ikke endret.'],
   ]);
   Logger.log('Oppmøtekontroll: ' + ss.getUrl());
@@ -911,11 +962,13 @@ function dashAttendanceByMember() {
   // pr. økt, og bare økter som fortsatt finnes. Ellers viste profilen og
   // topplisten ulike tall for samme person.
   const sett = {};
+  // Økter fram i tid teller ikke (påmeldt er ikke oppmøtt).
+  const idag = ymd(new Date());
   attRows.forEach(a => {
     const id = a.memberId || dashResolveMemberId(a.memberName, idx);
     if (!id) return;
     const s = sById[a.sessionId];
-    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.date || ''))) return;
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.date || '')) || s.date > idag) return;
     const nokkel = id + '|' + a.sessionId;
     if (sett[nokkel]) return;
     sett[nokkel] = true;
@@ -924,9 +977,8 @@ function dashAttendanceByMember() {
     if (s.date > e.sist) e.sist = s.date;
     e._s.push({ date: s.date, group: s.group, title: s.title });
   });
-  // Historikken teller med i totalen. Den er eldre enn alt i Sheets, så «sist»
-  // og «siste økter» påvirkes ikke.
-  dashAttHistorikk_(dashAttFoerste_(attRows, sById), idx).forEach(h => {
+  // Historikken teller med der kalenderen mangler noe (pr. dato).
+  dashHistorikkSomTeller_(attRows, sById, idx).forEach(h => {
     const e = byId[h.memberId] || (byId[h.memberId] = { checkins: 0, sist: '', _s: [] });
     e.checkins++;
     if (h.date > e.sist) e.sist = h.date;
@@ -1381,6 +1433,7 @@ function dashLiveOppmote() {
   // Bare ekte ISO-datoer teller for maxDate/«sist». Uten dette kan en rusk-/
   // header-rad (f.eks. teksten «date») vinne, siden den sorteres etter ISO.
   const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const idagLive = ymd(new Date());
   sessions.forEach(s => {
     if (!s.date) return;
     const names = namesBySession[s.id] || [];
@@ -1460,7 +1513,7 @@ function dashLiveOppmote() {
     const rm = roster[id];
     const navn = rm ? dashLeaderNavn_(rm) : a.memberName;
     const e = byMember[id] || (byMember[id] = { id: id, navn: navn, deltatt: 0, sist: '' });
-    e.deltatt++;
+    if (date <= idagLive) e.deltatt++;   // påmeldt fram i tid er ikke oppmøtt
     if (date > e.sist) e.sist = date;
     // Ukeserier for trendene i dashboardet — kun register-koblede oppmøter.
     const wkm = dashMonday(date);
@@ -1477,9 +1530,12 @@ function dashLiveOppmote() {
       const mgw = memberGruppeWeekly[id] || (memberGruppeWeekly[id] = {});
       const mg = mgw[grp] || (mgw[grp] = {});
       mg[wkm] = (mg[wkm] || 0) + 1;
-      const mm = memberMonthly[id] || (memberMonthly[id] = {});
-      const ym = date.slice(0, 7);
-      mm[ym] = (mm[ym] || 0) + 1;
+      // Månedstall (rapport, milepæler, «siden gradering»): ikke fram i tid.
+      if (date <= idagLive) {
+        const mm = memberMonthly[id] || (memberMonthly[id] = {});
+        const ym = date.slice(0, 7);
+        mm[ym] = (mm[ym] || 0) + 1;
+      }
       if (!attFrom || date < attFrom) attFrom = date;
     }
   });
@@ -1487,7 +1543,7 @@ function dashLiveOppmote() {
   // og topplisten — samme totaltall som på medlemsprofilen. Ikke i kurvene
   // over. attFrom flyttes så langt tilbake som historikken går, slik at
   // «≥»-merkingen bare gjelder dem som er gradert før det.
-  dashAttHistorikk_(dashAttFoerste_(attRows, sById), idx).forEach(h => {
+  dashHistorikkSomTeller_(attRows, sById, idx).forEach(h => {
     const mm = memberMonthly[h.memberId] || (memberMonthly[h.memberId] = {});
     const ym = h.date.slice(0, 7);
     mm[ym] = (mm[ym] || 0) + 1;
