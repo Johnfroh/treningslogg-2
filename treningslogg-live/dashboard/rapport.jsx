@@ -43,14 +43,50 @@ function mrDagMnd(iso){
 }
 // «Fornavn E.» — for alle. Klarer aldri å skrive ut et helt etternavn: der
 // bare et sammensatt navn finnes (f.eks. avgangsrader), kortes siste ledd.
-function mrNavn(m){
-  if(!m) return 'Ukjent';
+function mrNavnDeler(m){
   const hele=String(m.navn||'').trim();
   const deler=hele? hele.split(/\s+/) : [];
   const fornavn=(m.fornavn||'').trim() || deler[0] || 'Medlem';
   const etter=(m.etternavn||'').trim() || (deler.length>1 ? deler[deler.length-1] : '');
   const init=(m.initial||'').trim() || (etter ? etter.charAt(0).toUpperCase()+'.' : '');
-  return (fornavn+' '+init).trim();
+  return { fornavn, etter, init };
+}
+function mrNavnBasis(m){
+  const n=mrNavnDeler(m);
+  return (n.fornavn+' '+n.init).trim();
+}
+// To ulike personer kan bli samme «Andreas H.». I en handlingsliste med
+// «Ansvarlig» er det ubrukelig, så kollisjoner får flere bokstaver av
+// etternavnet («Andreas Ha.» / «Andreas He.») — aldri hele etternavnet.
+// Kartet bygges på nytt av buildRapportData for hver rapport (id → navn).
+let MR_NAVN_UNIK=new Map();
+function mrLagNavnekart(personer){
+  const grupper={};
+  personer.forEach(p=>{
+    if(!p || p.id==null || p.id==='') return;
+    const b=mrNavnBasis(p);
+    (grupper[b]||(grupper[b]=new Map())).set(String(p.id), p);
+  });
+  const kart=new Map();
+  Object.keys(grupper).forEach(b=>{
+    const g=grupper[b];
+    if(g.size<2) return;
+    const liste=[...g.values()].map(p=>({ id:String(p.id), ...mrNavnDeler(p) }));
+    liste.forEach(p=>{
+      // Flest mulige bokstaver er lengde-1, så hele etternavnet aldri skrives.
+      for(let n=2; n<p.etter.length; n++){
+        const pre=p.etter.slice(0,n).toLowerCase();
+        const kollisjon=liste.some(q=> q.id!==p.id && q.etter.slice(0,n).toLowerCase()===pre);
+        if(!kollisjon){ kart.set(p.id, p.fornavn+' '+p.etter.charAt(0).toUpperCase()+p.etter.slice(1,n)+'.'); return; }
+      }
+    });
+  });
+  return kart;
+}
+function mrNavn(m){
+  if(!m) return 'Ukjent';
+  if(m.id!=null && MR_NAVN_UNIK.has(String(m.id))) return MR_NAVN_UNIK.get(String(m.id));
+  return mrNavnBasis(m);
 }
 function mrDagerSiden(iso){
   if(!iso) return null;
@@ -313,17 +349,17 @@ const RAPPORT_SEKSJONER = [
   { key:'oktliste', gruppe:'Aktivitet',  navn:'Alle økter — detaljliste',      periode:true },
   { key:'tema',     gruppe:'Innhold',    navn:'Temaer trent i perioden',       periode:true },
   { key:'innhold',  gruppe:'Innhold',    navn:'Innhold pr. økt — hva ble trent',periode:true },
-  { key:'gradert',  gruppe:'Gradering',  navn:'Gradert i perioden',            periode:true },
-  { key:'aktivitet',gruppe:'Gradering',  navn:'Aktivitet siden sist gradering',periode:true },
-  { key:'sluttet',  gruppe:'Oppfølging', navn:'Sluttet i perioden',            periode:true },
-  { key:'okonomi',  gruppe:'Økonomi',    navn:'Inntekt pr. måned',             periode:true,  styre:true },
-  { key:'intro',    gruppe:'Oppfølging', navn:'Intro-oppfølging',              periode:false },
-  { key:'stille',   gruppe:'Oppfølging', navn:'Stille medlemmer',              periode:false },
-  { key:'striper',  gruppe:'Gradering',  navn:'Striper — komplett liste',      periode:false },
+  { key:'gradert',  gruppe:'Gradering',  navn:'Gradert i perioden',            periode:true, intern:true },
+  { key:'aktivitet',gruppe:'Gradering',  navn:'Aktivitet siden sist gradering',periode:true, intern:true },
+  { key:'sluttet',  gruppe:'Oppfølging', navn:'Sluttet i perioden',            periode:true, intern:true },
+  { key:'okonomi',  gruppe:'Økonomi',    navn:'Inntekt pr. måned',             periode:true,  styre:true, intern:true },
+  { key:'intro',    gruppe:'Oppfølging', navn:'Intro-oppfølging',              periode:false, intern:true },
+  { key:'stille',   gruppe:'Oppfølging', navn:'Stille medlemmer',              periode:false, intern:true },
+  { key:'striper',  gruppe:'Gradering',  navn:'Striper — komplett liste',      periode:false, intern:true },
   { key:'sammens',  gruppe:'Medlemmer',  navn:'Sammensetning, alder og kjønn', periode:false },
   { key:'belter',   gruppe:'Medlemmer',  navn:'Beltefordeling',                periode:false },
   { key:'geografi', gruppe:'Medlemmer',  navn:'Geografi',                      periode:false },
-  { key:'pris',     gruppe:'Økonomi',    navn:'Inntekt pr. medlemstype',       periode:false, styre:true },
+  { key:'pris',     gruppe:'Økonomi',    navn:'Inntekt pr. medlemstype',       periode:false, styre:true, intern:true },
 ];
 // Forhåndsvalg, så ingen trenger å krysse av tolv bokser hver måned.
 const RAPPORT_PRESETS = [
@@ -333,7 +369,7 @@ const RAPPORT_PRESETS = [
   { key:'aar', navn:'Årsrapport', periode:'iaar',
     hint:'Hittil i år · medlemmer, aktivitet og økonomi',
     seksjoner:['tall','okttyper','ukedager','sammens','belter','geografi','gradert','okonomi','pris'] },
-  { key:'medlem', navn:'Medlemsoppdatering', periode:'forrige',
+  { key:'medlem', navn:'Medlemsrapport', periode:'forrige',
     hint:'Forrige måned · topp oppmøte, graderinger og fremgang — til medlemmene',
     seksjoner:['hoydepkt','topp','fremgang','gratulerer','ukedager'] },
   { key:'innhold', navn:'Innholdsrapport', periode:'forrige',
@@ -364,6 +400,7 @@ function buildRapportData(fra, til, ctx){
   const stilleUker=th.stilleUker||3, introUker=th.introUker||2;
   const list=c.members||[];
   const live=c.live||null;
+  MR_NAVN_UNIK=mrLagNavnekart(list.concat((c.departed && c.departed.rows) || []));
   const kpis=c.kpis||null;
   const mnd=mrMndListe(fra, til);
   const antMnd=Math.max(1, mnd.length);
@@ -640,11 +677,17 @@ function mrBarRader(entries, farge){
     `<span class="bt"><span class="bf" style="width:${Math.round(v/max*100)}%;background:${farge}"></span></span>` +
     `<span class="bv">${mrNf(v)}</span></div>`).join('');
 }
-function mrSeksjon(tittel, undertittel, innhold, brekk){
-  return `<div class="sec${brekk?' brk':''}"><h2>${mrEsc(tittel)}` +
+function mrSeksjon(tittel, undertittel, innhold){
+  return `<div class="sec"><h2>${mrEsc(tittel)}` +
     (undertittel? `<small>${mrEsc(undertittel)}</small>`:'') + `</h2>${innhold}</div>`;
 }
 function mrTom(t){ return `<div class="tom">${mrEsc(t)}</div>`; }
+
+// Tomme kolonner til handlingslister: skrives ut og fylles inn for hånd.
+const MR_HANDLING_TH='<th class="hand">Ansvarlig</th><th class="hand ok">Kontaktet ✓</th>';
+const MR_HANDLING_TD='<td class="hand"></td><td class="hand ok"><span class="boks"></span></td>';
+// Avgang fra introkurs (kategorien de hadde da importen savnet dem).
+const mrErIntroAvgang = r => r.kategori==='Introkurs';
 
 // Én renderer pr. seksjon. Returnerer '' når seksjonen ikke er valgt, slik at
 // rekkefølgen i rapporten er fast uansett hvilken rekkefølge man huket av i.
@@ -753,7 +796,7 @@ const MR_RENDER = {
       <div><table><thead><tr><th>Dag</th><th class="num">Økter</th><th class="num">Oppmøter</th><th class="num">Snitt</th></tr></thead><tbody>${rader}</tbody></table></div></div>`);
   },
   okter(d){
-    if(!d.fasteOkter.length) return mrSeksjon('Oppmøte pr. fast økt','',mrTom('Ingen økter i perioden.'), true);
+    if(!d.fasteOkter.length) return mrSeksjon('Oppmøte pr. fast økt','',mrTom('Ingen økter i perioden.'));
     const rader=d.fasteOkter.map(f=>
       `<tr><td><strong>${mrEsc(f.dagNavn)}</strong></td><td class="dim">${mrEsc(f.tid||'—')}</td>` +
       `<td>${mrEsc(f.type)}</td><td class="num">${f.okter}</td><td class="num">${mrNf(f.oppmoter)}</td>` +
@@ -761,10 +804,10 @@ const MR_RENDER = {
       `<td class="num dim">${f.min==null?'—':(f.min===f.max? f.min : f.min+'–'+f.max)}</td></tr>`).join('');
     return mrSeksjon('Oppmøte pr. fast økt', 'samme ukedag, tid og økttype slått sammen',
       `<table><thead><tr><th>Dag</th><th>Tid</th><th>Økttype</th><th class="num">Økter</th><th class="num">Oppmøter</th><th class="num">Snitt</th><th class="num">Min–maks</th></tr></thead><tbody>${rader}</tbody></table>` +
-      (d.utenTall>0? `<div class="note">${d.utenTall} ${d.utenTall===1?'økt':'økter'} mangler oppmøtetall og holdes utenfor snittet. Enkeltøktene finnes i «Alle økter — detaljliste».</div>`:''), true);
+      (d.utenTall>0? `<div class="note">${d.utenTall} ${d.utenTall===1?'økt':'økter'} mangler oppmøtetall og holdes utenfor snittet. Enkeltøktene finnes i «Alle økter — detaljliste».</div>`:''));
   },
   oktliste(d){
-    if(!d.okter.length) return mrSeksjon('Alle økter — detaljliste','',mrTom('Ingen økter i perioden.'), true);
+    if(!d.okter.length) return mrSeksjon('Alle økter — detaljliste','',mrTom('Ingen økter i perioden.'));
     const rader=d.okter.map(s=>{
       const a=(s.attendance==null||s.attendance==='')?null:Number(s.attendance);
       return `<tr${a==null?' class="mangler"':''}><td>${mrEsc(mrDagMnd(s.date))}</td><td class="dim">${mrEsc(s.time||'')}</td>` +
@@ -773,7 +816,7 @@ const MR_RENDER = {
     }).join('');
     return mrSeksjon('Alle økter — detaljliste', d.okter.length+' økter',
       `<table><thead><tr><th>Dato</th><th>Tid</th><th>Økttype</th><th>Økt</th><th>Trener</th><th class="num">Oppmøte</th></tr></thead><tbody>${rader}</tbody></table>` +
-      (d.utenTall>0? '<div class="note">Rader med lys bakgrunn mangler oppmøtetall. De er talt som avholdte økter, men holdes utenfor snittet.</div>':''), true);
+      (d.utenTall>0? '<div class="note">Rader med lys bakgrunn mangler oppmøtetall. De er talt som avholdte økter, men holdes utenfor snittet.</div>':''));
   },
   tema(d){
     const x=d.innhold;
@@ -800,7 +843,7 @@ const MR_RENDER = {
   },
   innhold(d){
     const x=d.innhold;
-    if(!x.med) return mrSeksjon('Innhold pr. økt','',mrTom(x.okter? 'Ingen av øktene i perioden har registrert innhold.' : 'Ingen økter i perioden.'), true);
+    if(!x.med) return mrSeksjon('Innhold pr. økt','',mrTom(x.okter? 'Ingen av øktene i perioden har registrert innhold.' : 'Ingen økter i perioden.'));
     const blokker=x.prType.map(g=>{
       const rader=g.liste.map(o=>{
         const kj=x.kjerne(o), eg=x.egne(o);
@@ -818,22 +861,22 @@ const MR_RENDER = {
         (rader && mangler? `<div class="note">+ ${mangler} ${mangler===1?'økt':'økter'} uten registrert innhold.</div>`:'');
     }).join('');
     return mrSeksjon('Innhold pr. økt', `${x.med} av ${x.okter} økter med innhold · pr. økttype, eldst først`, blokker +
-      '<div class="note">Innhold = trenerens innholdstekst eller temaer, slik de er ført i kalenderen. Økter uten innhold er med i Excel/CSV-uttrekket.</div>', true);
+      '<div class="note">Innhold = trenerens innholdstekst eller temaer, slik de er ført i kalenderen. Økter uten innhold er med i Excel/CSV-uttrekket.</div>');
   },
   intro(d){
     const rader=d.intro.map(m=>
       `<tr><td><strong>${mrEsc(mrNavn(m))}</strong></td><td class="dim">${mrEsc(m.kategori||'')}</td>` +
-      `<td class="num dim">${mrEsc(mrSiden(m.oppmote && m.oppmote.sisteOppmote))}</td></tr>`).join('');
+      `<td class="num dim">${mrEsc(mrSiden(m.oppmote && m.oppmote.sisteOppmote))}</td>${MR_HANDLING_TD}</tr>`).join('');
     return mrSeksjon('Intro-oppfølging', `ikke møtt på ${d.introUker} uker eller mer · målt mot siste registrerte oppmøte (${mrDagMnd(d.refDato)})`,
-      rader? `<table><thead><tr><th>Navn</th><th>Kategori</th><th class="num">Sist sett</th></tr></thead><tbody>${rader}</tbody></table>`
-           : mrTom('Ingen introdeltakere som trenger oppfølging.'), true);
+      rader? `<table><thead><tr><th>Navn</th><th>Kategori</th><th class="num">Sist sett</th>${MR_HANDLING_TH}</tr></thead><tbody>${rader}</tbody></table>`
+           : mrTom('Ingen introdeltakere som trenger oppfølging.'));
   },
   stille(d){
     const rad = m =>
       `<tr><td><strong>${mrEsc(mrNavn(m))}</strong></td><td class="dim">${mrEsc(m.kategori||'')}</td>` +
       `<td class="dim">${mrEsc((m.grading&&m.grading.current&&m.grading.current.belt)||'')}</td>` +
-      `<td class="num dim">${mrEsc(mrSiden(m.oppmote.sisteOppmote))}</td></tr>`;
-    const tabell = l => `<table><thead><tr><th>Navn</th><th>Kategori</th><th>Belte</th><th class="num">Sist sett</th></tr></thead><tbody>${l.map(rad).join('')}</tbody></table>`;
+      `<td class="num dim">${mrEsc(mrSiden(m.oppmote.sisteOppmote))}</td>${MR_HANDLING_TD}</tr>`;
+    const tabell = l => `<table><thead><tr><th>Navn</th><th>Kategori</th><th>Belte</th><th class="num">Sist sett</th>${MR_HANDLING_TH}</tr></thead><tbody>${l.map(rad).join('')}</tbody></table>`;
     return mrSeksjon('Stille medlemmer',
       `${d.stilleUker}–${d.borteUker} uker uten oppmøte · målt mot siste registrerte oppmøte (${mrDagMnd(d.refDato)})`,
       (d.stille.length? tabell(d.stille) : mrTom('Ingen over terskelen — eller oppmøtedata mangler ennå.')) +
@@ -842,17 +885,23 @@ const MR_RENDER = {
       'Medlemmer uten registrert oppmøte i det hele tatt er utelatt: det er et hull i dataene, ikke et fravær.</div>');
   },
   sluttet(d){
-    const rader=d.sluttet.map(r=>
+    const tabell=l=> `<table><thead><tr><th>Registrert</th><th>Navn</th><th>Kategori</th><th class="num">Var medlem i</th></tr></thead><tbody>` +
+      l.map(r=>
       `<tr><td>${mrEsc(mrDagMnd(r.sluttet))}</td><td><strong>${mrEsc(mrNavn(r))}</strong>` +
       (r.gjeninnmeldt ? ` <span class="dim">· tilbake ${mrEsc(mrDagMnd(r.gjeninnmeldt))}</span>` : '') + `</td>` +
       `<td class="dim">${mrEsc(r.kategori||'')}</td>` +
-      `<td class="num dim">${mrEsc(r.innmeldingsdato? mrSiden(r.innmeldingsdato).replace(' siden',''):'—')}</td></tr>`).join('');
+      `<td class="num dim">${mrEsc(r.innmeldingsdato? mrSiden(r.innmeldingsdato).replace(' siden',''):'—')}</td></tr>`).join('') +
+      `</tbody></table>`;
+    const intro=d.sluttet.filter(mrErIntroAvgang), medlem=d.sluttet.filter(r=>!mrErIntroAvgang(r));
     const note=d.sluttetFra
       ? `Avgang registreres fra ${mrEsc(mrDagMnd(d.sluttetFra))} ${mrEsc(String(d.sluttetFra).slice(0,4))}. Datoen er da medlemsimporten først savnet dem, ikke nødvendigvis dagen de sluttet.`
       : 'Avgang registreres først fra den medlemsimporten som kjøres etter at sporingen ble slått på. Lista fylles ut etter hvert.';
-    return mrSeksjon('Sluttet i perioden','',
-      (rader? `<table><thead><tr><th>Registrert</th><th>Navn</th><th>Kategori</th><th class="num">Var medlem i</th></tr></thead><tbody>${rader}</tbody></table>`
-            : mrTom('Ingen registrert avgang i perioden.')) + `<div class="note">${note}</div>`);
+    return mrSeksjon('Sluttet i perioden', `${medlem.length} medlemmer · ${intro.length} fra introkurs`,
+      `<h3>Medlemmer som sluttet · ${medlem.length}</h3>` +
+      (medlem.length? tabell(medlem) : mrTom('Ingen medlemmer registrert som sluttet i perioden.')) +
+      `<h3 style="margin-top:16px">Introkurs som ikke gikk videre · ${intro.length}</h3>` +
+      (intro.length? tabell(intro) : mrTom('Ingen.')) +
+      `<div class="note">Introkurs telles ikke som vanlig avgang: et avsluttet kurs der deltakeren ikke ble medlem, er noe annet enn et medlem som slutter. ${note}</div>`);
   },
   gradert(d){
     const rader=d.gradert.map(g=>
@@ -863,7 +912,7 @@ const MR_RENDER = {
       `<td class="dim">${mrEsc(g.by||'')}</td></tr>`).join('');
     return mrSeksjon('Gradert i perioden','',
       rader? `<table><thead><tr><th>Dato</th><th>Navn</th><th>Kategori</th><th>Til</th><th>Type</th><th>Av</th></tr></thead><tbody>${rader}</tbody></table>`
-           : mrTom('Ingen graderinger registrert i perioden.'), true);
+           : mrTom('Ingen graderinger registrert i perioden.'));
   },
   aktivitet(d){
     if(!d.aktivitet.length) return mrSeksjon('Aktivitet siden sist gradering','',mrTom('Ingen oppmøtedata å vise ennå.'));
@@ -894,7 +943,7 @@ const MR_RENDER = {
         Sortbelter er utelatt. Rapporten tar ingen stilling til hvem som bør graderes — det er trenernes vurdering.</div>`);
   },
   striper(d){
-    if(!d.striper.length) return mrSeksjon('Striper','komplett liste',mrTom('Ingen medlemmer får striper etter klubbregelen.'), true);
+    if(!d.striper.length) return mrSeksjon('Striper','komplett liste',mrTom('Ingen medlemmer får striper etter klubbregelen.'));
     const rader=d.striper.map(r=>{
       const prikker='●'.repeat(r.antall) + '○'.repeat(Math.max(0,4-r.antall));
       const siden = r.grunn==='stripe' ? mrEsc(r.sidenTekst)
@@ -915,7 +964,7 @@ const MR_RENDER = {
         Rader merket «belte» eller «innmeldt» har ikke fått stripe ennå; da er ventetiden regnet fra den datoen i stedet.
         ${d.attFrom? `Oppmøtedataene starter ${mrEsc(mrDagMnd(d.attFrom))} ${mrEsc(d.attFrom.slice(0,4))}, så «Økter siden» merket <strong>≥</strong> er et minimum.`:''}
         Lista tar ingen stilling til hvem som bør få stripe — det er trenernes vurdering.
-      </div>`, true);
+      </div>`);
   },
   sammens(d){
     const k=d.kpis; if(!k) return '';
@@ -923,7 +972,7 @@ const MR_RENDER = {
     return mrSeksjon('Sammensetning','per i dag',
       `<div class="two"><div><h3>Medlemstype</h3>${mrBarRader(Object.entries(k.byKategori||{}).sort((a,b)=>b[1]-a[1]),'var(--accent)')}
         <h3 style="margin-top:18px">Kjønn</h3>${mrBarRader([['Mann',kj.Mann||0],['Kvinne',kj.Kvinne||0],['Ukjent',kj.Ukjent||0]].filter(x=>x[1]),'var(--blue)')}</div>
-      <div><h3>Alder</h3>${mrBarRader(Object.entries(k.byAgeBucket||{}).sort((a,b)=>b[1]-a[1]),'var(--green)')}</div></div>`, true);
+      <div><h3>Alder</h3>${mrBarRader(Object.entries(k.byAgeBucket||{}).sort((a,b)=>b[1]-a[1]),'var(--green)')}</div></div>`);
   },
   belter(d){
     const k=d.kpis; if(!k) return '';
@@ -941,7 +990,7 @@ const MR_RENDER = {
       e.length? mrBarRader(e,'var(--blue)') : mrTom('Ingen postnummer registrert.'));
   },
   okonomi(d){
-    if(!d.harOkonomi) return mrSeksjon('Inntekt pr. måned','',mrTom('Ingen økonomidata importert.'), true);
+    if(!d.harOkonomi) return mrSeksjon('Inntekt pr. måned','',mrTom('Ingen økonomidata importert.'));
     const rader=d.okRader.map(r=>
       `<tr><td>${mrEsc(mrMndKort(r.ym))}</td><td class="num">${mrNf(r.kont)}</td>` +
       `<td class="num">${mrNf(r.but)}</td><td class="num">${mrNf(r.div)}</td>` +
@@ -951,7 +1000,7 @@ const MR_RENDER = {
       `<tbody>${rader}</tbody><tfoot><tr><td><strong>Sum</strong></td>` +
       `<td class="num">${mrNf(d.okSum.kont)}</td><td class="num">${mrNf(d.okSum.but)}</td>` +
       `<td class="num">${mrNf(d.okSum.div)}</td><td class="num">${mrNf(d.okSum.sum)}</td></tr></tfoot></table>` +
-      '<div class="note">Alle tall i kroner, netto etter avgifter. «Diverse» er den gamle Vipps-strømmen med blandet varesalg.</div>', true);
+      '<div class="note">Alle tall i kroner, netto etter avgifter. «Diverse» er den gamle Vipps-strømmen med blandet varesalg.</div>');
   },
   pris(d){
     const k=d.kpis; if(!k) return '';
@@ -1079,11 +1128,11 @@ const MR_TABELL = {
       mrDagerSiden(r.sistGradert), r.okterSiden, r.avkortet?'ja':'nei', mrKlarTekst(r)].concat(r.trend)),
   }),
   sluttet: d => ({
-    kolonner:['Registrert sluttet','Navn','Kategori','Innmeldt','Dager som medlem','Meldt seg inn igjen'],
+    kolonner:['Type','Registrert sluttet','Navn','Kategori','Innmeldt','Dager som medlem','Meldt seg inn igjen'],
     rader:d.sluttet.map(r=>{
       const inn=mrDato(r.innmeldingsdato), ut=mrDato(r.sluttet);
       const dager=(inn && ut)? Math.round((new Date(ut)-new Date(inn))/86400000) : '';
-      return [ut, mrNavn(r), r.kategori||'', inn, dager, mrDato(r.gjeninnmeldt)||''];
+      return [mrErIntroAvgang(r)?'Introkurs, ikke videre':'Medlem sluttet', ut, mrNavn(r), r.kategori||'', inn, dager, mrDato(r.gjeninnmeldt)||''];
     }),
   }),
   okonomi: d => ({
@@ -1092,15 +1141,15 @@ const MR_TABELL = {
       .concat([['Sum', Math.round(d.okSum.kont), Math.round(d.okSum.but), Math.round(d.okSum.div), Math.round(d.okSum.sum)]]),
   }),
   intro: d => ({
-    kolonner:['Navn','Kategori','Sist sett','Dager siden sist sett'],
-    rader:d.intro.map(m=>[mrNavn(m), m.kategori||'', mrDato(mrSistSett(m)), mrDagerSiden(mrSistSett(m))]),
+    kolonner:['Navn','Kategori','Sist sett','Dager siden sist sett','Ansvarlig','Kontaktet'],
+    rader:d.intro.map(m=>[mrNavn(m), m.kategori||'', mrDato(mrSistSett(m)), mrDagerSiden(mrSistSett(m)), '', '']),
   }),
   stille: d => ({
-    kolonner:['Liste','Navn','Kategori','Belte','Sist sett','Dager siden sist sett'],
+    kolonner:['Liste','Navn','Kategori','Belte','Sist sett','Dager siden sist sett','Ansvarlig','Kontaktet'],
     rader:[['Stille', d.stille], [`Borte over ${d.borteUker} uker`, d.borte]].reduce((ut, [navn, l]) =>
       ut.concat((l||[]).map(m=>[navn, mrNavn(m), m.kategori||'',
         (m.grading && m.grading.current && m.grading.current.belt) || '',
-        mrDato(mrSistSett(m)), mrDagerSiden(mrSistSett(m))])), []),
+        mrDato(mrSistSett(m)), mrDagerSiden(mrSistSett(m)), '', ''])), []),
   }),
   striper: d => ({
     kolonner:['Navn','Kategori','Belte','Striper','Sist stripe','Målt fra','Dager siden',
@@ -1142,8 +1191,10 @@ function buildRapportCSV(d, valgte, tittel){
   if(!seksjoner.length) return '';
   const flere=seksjoner.length>1;
   const linjer=[];
-  if(flere){
-    linjer.push(mrCsvLinje([(tittel||'Rapport')+' — '+d.periodeNavn]));
+  const intern=mrErIntern(valgte);
+  if(flere || intern){
+    if(intern) linjer.push(mrCsvLinje([MR_INTERN_TEKST]));
+    linjer.push(mrCsvLinje([mrRapportNavn(tittel, valgte)+' — '+d.periodeNavn]));
     linjer.push('');
   }
   seksjoner.forEach((s,i)=>{
@@ -1165,25 +1216,52 @@ function lastNedRapportXlsx(d, valgte, tittel){
   const ark=RAPPORT_SEKSJONER.filter(s => valgt.has(s.key) && MR_TABELL[s.key])
     .map(s => { const t=MR_TABELL[s.key](d); return { navn:s.navn, kolonner:t.kolonner, rader:t.rader }; });
   if(!ark.length){ alert('Ingen seksjoner å eksportere.'); return; }
-  const filnavn='bodojj_'+mrFilnavn(tittel, d)+'.xlsx';
-  const linjer=[(tittel||'Rapport')+' — '+d.periodeNavn, 'Bodø Jiu Jitsu',
+  const filnavn=mrFilnavn(tittel, d, valgte)+'.xlsx';
+  const linjer=(mrErIntern(valgte)? [MR_INTERN_TEKST] : []).concat([mrRapportNavn(tittel, valgte)+' — '+d.periodeNavn, 'Bodø Jiu Jitsu',
     'Generert '+new Date().toLocaleDateString('nb-NO'), '',
-    'Faner i denne fila:'].concat(ark.map(a=>'· '+a.navn));
+    'Faner i denne fila:']).concat(ark.map(a=>'· '+a.navn));
   const hent = typeof window.hentKlubblogo==='function' ? window.hentKlubblogo() : Promise.resolve(null);
   hent.then(logo => lastNedXlsx(filnavn, ark, { logo, linjer }));
 }
-function mrFilnavn(tittel, d){
-  const slug=String(tittel||'rapport').toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-  return slug+'_'+((d.fra===d.til) ? d.fra : d.fra+'_'+d.til);
+/* ---------- Intern eller til medlemmene ----------
+   En rapport er INTERN så snart den har med én seksjon merket intern
+   (navnelister over avgang, fravær, gradering og økonomi) — uansett hvilket
+   forhåndsvalg den startet fra. Da får den INTERN i filnavnet, i toppteksten
+   på hvert ark og en annen farge, så den ikke kan forveksles med
+   medlemsrapporten. */
+const MR_INTERN_TEKST='INTERN – kun for trenere og styre';
+function mrErIntern(valgte){
+  const v=new Set(valgte||[]);
+  return RAPPORT_SEKSJONER.some(s => v.has(s.key) && s.intern);
+}
+// En medlemsrapport med en intern seksjon i er ikke lenger en medlemsrapport.
+function mrRapportNavn(tittel, valgte){
+  const n=String(tittel||'Rapport');
+  return (mrErIntern(valgte) && /medlem/i.test(n)) ? 'Rapport' : n;
+}
+function mrHarPeriode(valgte){
+  const v=new Set(valgte||[]);
+  return RAPPORT_SEKSJONER.some(s => v.has(s.key) && s.periode);
+}
+// «november_2026», «jan-nov_2026», «nov_2025-feb_2026» — eller dagens dato
+// når alt som er valgt er øyeblikksbilder.
+function mrFilPeriode(d, valgte){
+  if(!mrHarPeriode(valgte)) return 'per_'+new Date().toISOString().slice(0,10);
+  if(d.fra===d.til) return mrMndNavn(d.fra).replace(' ','_');
+  if(d.fra.slice(0,4)===d.til.slice(0,4))
+    return MR_MND_K[+d.fra.slice(5,7)-1]+'-'+MR_MND_K[+d.til.slice(5,7)-1]+'_'+d.til.slice(0,4);
+  return mrMndKort(d.fra).replace(' ','_')+'-'+mrMndKort(d.til).replace(' ','_');
+}
+// INTERN_Trenerrapport_november_2026 / Medlemsrapport_november_2026.
+// Uten endelse: PDF-en får navnet fra <title>, Excel/CSV legger på sin egen.
+function mrFilnavn(tittel, d, valgte){
+  const navn=mrRapportNavn(tittel, valgte).replace(/[\\/:*?"<>|]+/g,'').trim().replace(/\s+/g,'_');
+  return (mrErIntern(valgte)? 'INTERN_' : '') + navn + '_' + mrFilPeriode(d, valgte);
 }
 function lastNedRapportCSV(d, valgte, tittel){
   const csv=buildRapportCSV(d, valgte, tittel);
   if(!csv){ alert('Ingen seksjoner å eksportere.'); return; }
-  const slug=String(tittel||'rapport').toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-  const per=(d.fra===d.til) ? d.fra : d.fra+'_'+d.til;
-  downloadText('bodojj_'+slug+'_'+per+'.csv', csv);
+  downloadText(mrFilnavn(tittel, d, valgte)+'.csv', csv);
 }
 
 function buildRapportHTML(d, valgte, tittel){
@@ -1192,29 +1270,41 @@ function buildRapportHTML(d, valgte, tittel){
     .filter(s => valgt.has(s.key) && MR_RENDER[s.key])
     .map(s => MR_RENDER[s.key](d))
     .join('');
-  const navn=tittel||'Rapport';
+  const navn=mrRapportNavn(tittel, valgte);
+  const intern=mrErIntern(valgte);
   // Er alt som er valgt øyeblikksbilder, er perioden meningsløs i overskriften:
   // en stripeliste er ikke «september 2026», den er «per i dag».
-  const harPeriode=RAPPORT_SEKSJONER.some(s => valgt.has(s.key) && s.periode);
+  const harPeriode=mrHarPeriode(valgte);
   const undertittel=harPeriode ? d.periodeNavn : 'per ' + new Date().toLocaleDateString('nb-NO');
   // Absolutt adresse: rapporten skrives inn i et tomt vindu (about:blank),
   // der en relativ sti ikke peker noe sted.
   const logoUrl=(typeof location!=='undefined' && location.origin && location.origin!=='null' ? location.origin : '') + '/klubblogo.png';
   return `<!DOCTYPE html><html lang="nb"><head><meta charset="utf-8">
-<title>${mrEsc(navn)} ${mrEsc(undertittel)} — Bodø Jiu Jitsu</title>
+<title>${mrEsc(mrFilnavn(tittel, d, valgte))}</title>
 <style>
   :root{ --accent:#7B6EF6; --green:#34B98C; --coral:#F2825F; --blue:#4F9BEA; --ink:#232136; --mut:#6B6782; --rule:#ECEAF4;
     --green-ink:#1B7A5A; --coral-ink:#A84A28; --accent-ink:#5A4BD8; }
   *{ margin:0; padding:0; box-sizing:border-box; }
-  body{ font-family:'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; color:var(--ink); padding:72px 52px 44px; max-width:900px; margin:0 auto; }
+  body{ font-family:'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; color:var(--ink); padding:40px 52px 44px; max-width:900px; margin:0 auto; }
+  body.intern{ --accent:var(--coral); }
+  /* Sidemal: thead/tfoot gjentas på hvert utskrevne ark (topp- og bunntekst). */
+  table.side{ width:100%; border-collapse:collapse; font-size:inherit; }
+  table.side>thead>tr>td, table.side>tbody>tr>td, table.side>tfoot>tr>td{ padding:0; border:none; font-weight:inherit; }
+  .topptekst{ height:32px; display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--mut); }
+  .intern .topptekst{ color:var(--coral-ink); font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+  .interntag{ display:inline-block; background:#FFF1EA; color:var(--coral-ink); border:1px solid #F2C9B5; border-radius:6px; padding:3px 9px; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; margin-bottom:8px; }
   header{ display:flex; justify-content:space-between; align-items:flex-end; gap:18px; border-bottom:3px solid var(--accent); padding-bottom:18px; }
   .logo{ width:72px; height:72px; flex:none; } header .tit{ flex:1; }
   h1{ font-size:30px; letter-spacing:-0.02em; } h1 small{ display:block; font-size:12px; color:var(--mut); font-weight:600; letter-spacing:.14em; text-transform:uppercase; margin-bottom:6px; }
   .gen{ font-size:11px; color:var(--mut); text-align:right; line-height:1.6; }
   h2{ font-size:15px; margin:0 0 12px; } h2 small{ color:var(--mut); font-weight:500; font-size:11px; margin-left:8px; }
   h3{ font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--mut); margin:0 0 10px; }
-  .sec{ margin-top:30px; page-break-inside:avoid; }
-  .brk{ page-break-before:always; }
+  .sec{ margin-top:30px; }
+  /* Lange tabeller får dele seg over ark — overskrifter og rader holdes hele. */
+  h2, h3{ break-after:avoid; page-break-after:avoid; }
+  tr, .kpis, .brow, .note, .varsel{ break-inside:avoid; page-break-inside:avoid; }
+  th.hand, td.hand{ width:110px; border-left:1px solid var(--rule); } th.ok, td.ok{ width:84px; text-align:center; }
+  .boks{ display:inline-block; width:13px; height:13px; border:1.5px solid var(--mut); border-radius:3px; vertical-align:middle; }
   .kpis{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
   .kpi{ border:1px solid var(--rule); border-radius:12px; padding:14px 16px; }
   .kv{ font-size:24px; font-weight:800; } .kl{ font-size:10.5px; color:var(--mut); text-transform:uppercase; letter-spacing:.08em; margin-top:4px; }
@@ -1241,17 +1331,25 @@ function buildRapportHTML(d, valgte, tittel){
   .varsel strong{ color:var(--coral-ink); }
   .tom{ font-size:12px; color:var(--mut); padding:10px 0; }
   footer{ margin-top:36px; padding-top:12px; border-top:1px solid var(--rule); font-size:10.5px; color:var(--mut); display:flex; justify-content:space-between; }
+  .intern footer{ color:var(--coral-ink); font-weight:700; }
   .printbtn{ position:fixed; top:16px; right:16px; background:var(--accent); color:#fff; border:none; border-radius:10px; padding:11px 18px; font:700 13px 'Plus Jakarta Sans',system-ui; cursor:pointer; }
-  @media print{ .printbtn{ display:none; } body{ padding:10mm 8mm; max-width:none; } }
-</style></head><body>
+  @media print{ .printbtn{ display:none; } body{ padding:0 8mm; max-width:none; } footer{ margin-top:20px; } }
+</style></head><body${intern?' class="intern"':''}>
 <button class="printbtn" onclick="window.print()">Skriv ut / lagre PDF</button>
+<table class="side">
+<thead><tr><td><div class="topptekst">${intern
+  ? `<span>${mrEsc(MR_INTERN_TEKST)}</span><span>${mrEsc(navn)} · ${mrEsc(undertittel)}</span>`
+  : `<span>Bodø Jiu Jitsu</span><span>${mrEsc(navn)} · ${mrEsc(undertittel)}</span>`}</div></td></tr></thead>
+<tbody><tr><td>
 <header>
   <img class="logo" src="${mrEsc(logoUrl)}" alt="Bodø Jiu Jitsu">
-  <div class="tit"><h1><small>${mrEsc(navn)}</small>${mrEsc(undertittel)}</h1></div>
+  <div class="tit">${intern? `<div class="interntag">${mrEsc(MR_INTERN_TEKST)}</div>`:''}<h1><small>${mrEsc(navn)}</small>${mrEsc(undertittel)}</h1></div>
   <div class="gen">Bodø Jiu Jitsu<br>Generert ${new Date().toLocaleDateString('nb-NO')}<br>løft.app/dashboard</div>
 </header>
 ${kropp || '<div class="sec"><div class="tom">Ingen seksjoner valgt.</div></div>'}
-<footer><span>Bodø Jiu Jitsu · ${mrEsc(navn.toLowerCase())} · ${mrEsc(undertittel)}</span><span>Navn forkortes til fornavn og forbokstav</span></footer>
+</td></tr></tbody>
+<tfoot><tr><td><footer><span>Bodø Jiu Jitsu · ${mrEsc(navn.toLowerCase())} · ${mrEsc(undertittel)}</span><span>${intern? 'Intern — skal ikke sendes til medlemmene' : 'Navn forkortes til fornavn og forbokstav'}</span></footer></td></tr></tfoot>
+</table>
 </body></html>`;
 }
 
@@ -1263,5 +1361,5 @@ function openRapport(d, valgte, tittel){
 }
 
 Object.assign(window, { buildRapportData, buildRapportHTML, openRapport, mrNavn,
-  buildRapportCSV, lastNedRapportCSV, lastNedRapportXlsx, mrFilnavn, MR_TABELL,
+  buildRapportCSV, lastNedRapportCSV, lastNedRapportXlsx, mrFilnavn, mrErIntern, MR_TABELL,
   RAPPORT_SEKSJONER, RAPPORT_PRESETS, mrPeriode, mrMndNavn, mrMndKort, mrSkyv, mrMndListe, useMr });

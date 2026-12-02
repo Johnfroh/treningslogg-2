@@ -126,6 +126,10 @@ const DP_PERIODER = [
 
 function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskler }){
   const [preset, setPreset]=useDp('trener');
+  // Forhåndsvalget rapporten bygger på. Beholdes når man huker av flere
+  // seksjoner, så tittelen ikke faller tilbake til «Rapport» — det gjorde at
+  // trener- og medlemsrapporten fikk samme overskrift og ble forvekslet.
+  const [basis, setBasis]=useDp('trener');
   const [periode, setPeriode]=useDp('forrige');
   const [egenFra, setEgenFra]=useDp(()=>mrSkyv(new Date().toISOString().slice(0,7), -2));
   const [egenTil, setEgenTil]=useDp(()=>new Date().toISOString().slice(0,7));
@@ -150,6 +154,7 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
 
   function velgPreset(p){
     setPreset(p.key);
+    setBasis(p.key);
     setPeriode(p.periode);
     setValgt(new Set(p.seksjoner));
   }
@@ -168,6 +173,7 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
   const periodeSeksjoner=synlige.filter(s => s.periode);
   const naaSeksjoner=synlige.filter(s => !s.periode);
   const antValgt=synlige.filter(s => valgt.has(s.key)).length;
+  const intern=mrErIntern([...valgt]);
 
   function byggData(){
     return buildRapportData(p.fra, p.til, {
@@ -175,7 +181,7 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
     });
   }
   function tittel(){
-    const pre=RAPPORT_PRESETS.find(x=>x.key===preset);
+    const pre=RAPPORT_PRESETS.find(x=>x.key===basis);
     return pre? pre.navn : 'Rapport';
   }
   function lag(){ openRapport(byggData(), [...valgt], tittel()); }
@@ -188,7 +194,8 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
   const rute=(s)=>(
     <label key={s.key} style={{display:'flex', alignItems:'flex-start', gap:8, padding:'5px 0', fontSize:12.5, cursor:'pointer'}}>
       <input type="checkbox" checked={valgt.has(s.key)} onChange={()=>toggle(s.key)} style={{marginTop:2}}/>
-      <span>{s.navn}<span className="dim" style={{fontSize:11, marginLeft:6}}>{s.gruppe}</span></span>
+      <span>{s.navn}<span className="dim" style={{fontSize:11, marginLeft:6}}>{s.gruppe}</span>
+        {s.intern && <span style={{fontSize:11, marginLeft:6, color:'var(--coral-ink)', fontWeight:700}}>intern</span>}</span>
     </label>
   );
 
@@ -244,8 +251,11 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
       </div>
 
       <div className="modal-foot" style={{marginTop:20, alignItems:'center', justifyContent:'space-between'}}>
-        <span className="dim" style={{fontSize:11}}>
-          {sessions===null ? 'Henter økter …' : `${antValgt} ${antValgt===1?'seksjon':'seksjoner'} valgt`}
+        <span style={{fontSize:11, lineHeight:1.5}}>
+          <span className="dim">{sessions===null ? 'Henter økter …' : `${antValgt} ${antValgt===1?'seksjon':'seksjoner'} valgt`}</span>
+          {antValgt>0 && <><br/>{intern
+            ? <strong style={{color:'var(--coral-ink)'}}>INTERN – kun for trenere og styre</strong>
+            : <strong style={{color:'var(--green-ink)'}}>Kan deles med medlemmene</strong>}</>}
         </span>
         <span style={{display:'flex', gap:8}}>
           <button className="btn outline" disabled={!gyldig || !antValgt || sessions===null} onClick={lagXlsx}
