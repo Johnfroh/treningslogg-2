@@ -65,6 +65,13 @@ const SHEET_NAMES = {
   // Registeret overskrives, så dette er eneste spor av at noen gikk fra
   // introkurs til vanlig medlemskap — grunnlaget for konverteringstallet.
   dashKategoriBytter: 'dash_kategori_bytter',
+  // Kopi av de fire arkene en medlemsimport skriver til, tatt rett før
+  // importen. Overskrives ved neste import. Rulles tilbake med
+  // _gjenopprettForrigeImport() fra editoren.
+  dashMembersForrige: 'dash_members_forrige',
+  dashGradingForrige: 'dash_grading_forrige',
+  dashDepartedForrige: 'dash_departed_forrige',
+  dashKategoriBytterForrige: 'dash_kategori_bytter_forrige',
   // Driftsinnstillinger («I dag»-terskler) — lå tidligere i hver nettleser.
   dashSettings: 'dash_settings',
   // Ukentlige aggregater. Registeret overskrives ved hver import, så uten
@@ -1470,6 +1477,9 @@ function dashImportRoster(members, bekreftStorAvgang) {
         + ' medlemmer ville blitt fjernet. Sjekk at fila er hele medlemslista, og bekreft i importvinduet om det stemmer.');
     }
   }
+  // Kopi av alt importen skriver til, før noe endres — se
+  // _gjenopprettForrigeImport().
+  dashTaKopiForImport_();
   // Beltehistorikk for dem som IKKE er med i denne importen, leses før
   // arket tømmes. Den skrives tilbake (arkivet), så den finnes hvis de
   // melder seg inn igjen. Klienten sender bare historikk for nåværende
@@ -1557,6 +1567,47 @@ function dashImportRoster(members, bekreftStorAvgang) {
   return { total: members.length, gradingEvents: gRows.length,
     sluttet: avgang.sluttet, gjeninnmeldt: avgang.gjeninnmeldt, beltGjenopprettet: gjenopprettet,
     kategoriBytter: bytter.antall, fraIntro: bytter.fraIntro };
+}
+
+// ─── Kopi og tilbakerulling av medlemsimport ───────────────────────
+// Importen overskriver registeret og graderingene. Går noe galt (feil fil,
+// Spond har endret eksporten), skal det kunne rulles tilbake uten å lete
+// i versjonshistorikken til regnearket.
+const DASH_IMPORT_ARK = [
+  ['dashMembers', 'dashMembersForrige', 'DASH_MEMBER_COLS'],
+  ['dashGrading', 'dashGradingForrige', 'DASH_GRADING_COLS'],
+  ['dashDeparted', 'dashDepartedForrige', 'DASH_DEPARTED_COLS'],
+  ['dashKategoriBytter', 'dashKategoriBytterForrige', 'DASH_KATEGORI_BYTTE_COLS'],
+];
+function dashKolonnerFor_(navn) {
+  return { DASH_MEMBER_COLS: DASH_MEMBER_COLS, DASH_GRADING_COLS: DASH_GRADING_COLS,
+    DASH_DEPARTED_COLS: DASH_DEPARTED_COLS, DASH_KATEGORI_BYTTE_COLS: DASH_KATEGORI_BYTTE_COLS }[navn];
+}
+function dashKopierArk_(fra, til, cols) {
+  const kilde = sheet(fra), maal = sheet(til);
+  const n = kilde.getLastRow(), m = maal.getLastRow();
+  if (m >= 2) maal.getRange(2, 1, m - 1, cols.length).clearContent();
+  if (n >= 2) maal.getRange(2, 1, n - 1, cols.length).setValues(kilde.getRange(2, 1, n - 1, cols.length).getValues());
+  return Math.max(0, n - 1);
+}
+function dashTaKopiForImport_() {
+  DASH_IMPORT_ARK.forEach(([fra, til, cols]) =>
+    dashKopierArk_(SHEET_NAMES[fra], SHEET_NAMES[til], dashKolonnerFor_(cols)));
+  dashSetMeta({ rosterKopiAt: new Date().toISOString() });
+}
+
+// Kjør fra editoren for å angre SISTE medlemsimport: registeret,
+// graderingene, avgangene og byttene settes tilbake slik de var rett før
+// importen. NB: graderinger registrert ETTER importen forsvinner også —
+// før dem inn på nytt etterpå. Kan bare angre én import tilbake.
+function _gjenopprettForrigeImport() {
+  const meta = dashGetMeta();
+  if (!meta.rosterKopiAt) throw new Error('Fant ingen kopi — ingen import er kjørt med denne versjonen av Code.gs.');
+  const antall = DASH_IMPORT_ARK.map(([til, fra, cols]) =>
+    til + ': ' + dashKopierArk_(SHEET_NAMES[fra], SHEET_NAMES[til], dashKolonnerFor_(cols)) + ' rader');
+  dashSetMeta({ rosterGjenopprettetAt: new Date().toISOString(), rosterGjenopprettetFra: meta.rosterKopiAt });
+  Logger.log('Gjenopprettet fra kopi tatt ' + meta.rosterKopiAt + ' — ' + antall.join(', '));
+  return antall;
 }
 
 // Sammenlign kategorien i forrige register med importen (samme id = samme
@@ -2362,6 +2413,10 @@ function sheet(name) {
               : name === SHEET_NAMES.dashMeta    ? DASH_META_COLS
               : name === SHEET_NAMES.dashDeparted ? DASH_DEPARTED_COLS
               : name === SHEET_NAMES.dashKategoriBytter ? DASH_KATEGORI_BYTTE_COLS
+              : name === SHEET_NAMES.dashMembersForrige ? DASH_MEMBER_COLS
+              : name === SHEET_NAMES.dashGradingForrige ? DASH_GRADING_COLS
+              : name === SHEET_NAMES.dashDepartedForrige ? DASH_DEPARTED_COLS
+              : name === SHEET_NAMES.dashKategoriBytterForrige ? DASH_KATEGORI_BYTTE_COLS
               : name === SHEET_NAMES.dashSettings ? DASH_SETTINGS_COLS
               : name === SHEET_NAMES.dashSnapshots ? DASH_SNAPSHOT_COLS
               : name === SHEET_NAMES.dashEvents ? DASH_EVENT_COLS
