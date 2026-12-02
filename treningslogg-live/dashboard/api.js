@@ -162,7 +162,19 @@ window.DASH_API = (function () {
   return {
     // ── Lesing ──
     // Aggregerte KPI-er (fortsatt statisk i denne fasen).
-    fetchKpis() { return getJSON('data/kpis.json'); },
+    // Historiske nøkkeltall. Fra Sheets (dash_historikk) når de er flyttet dit;
+    // ellers, eller om Sheets ikke svarer, fra den statiske fila som før.
+    // _kilde sier hvor de kom fra (vises i Data → Innstillinger).
+    fetchKpis() {
+      const fraFil = () => getJSON('data/kpis.json').then(k => ({ ...k, _kilde: 'fil' }));
+      return get('dashHistorikk')
+        .then(h => (h && h.data) ? { ...h.data, _kilde: 'sheets', _oppdatert: h.oppdatert } : fraFil())
+        .catch(fraFil);
+    },
+    // Bare den statiske fila — til flyttingen og kontrollen etterpå.
+    fetchKpisFil() { return getJSON('data/kpis.json'); },
+    fetchHistorikk() { return get('dashHistorikk'); },
+    saveHistorikk(historikk) { return post({ action: 'dashHistorikkLagre', historikk }); },
     // Register + meta fra Sheets. Medlemmer alltid maskert. (Økonomi hentes
     // separat via fetchOkonomi, bak styre-skjerming.)
     fetchDash() {

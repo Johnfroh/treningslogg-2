@@ -332,4 +332,72 @@ function TrenerPanel({ isStyre }) {
   );
 }
 
-Object.assign(window, { TerskelSkjema, SnapshotPanel, HendelsePanel, TrenerPanel, TERSKEL_FELT, tersklerFra });
+/* Historiske tall — flytting av kpis.json til Sheets.
+   kpis.json (oppmøte 2023–april 2026, kohorter, avgang pr. år, priser) lå i
+   det offentlige repoet. Her kopieres den til arket dash_historikk, og
+   kopien kontrolleres mot fila. Når kontrollen viser «identisk», kan fila
+   slettes fra repoet (egen PR) — dashboardet leser da bare fra Sheets. */
+function HistorikkPanel({ isStyre }) {
+  const [status, setStatus] = useSt(null);   // { sheets, fil, lik } | { feil }
+  const [busy, setBusy] = useSt(false);
+  const [msg, setMsg] = useSt('');
+  const lik = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+
+  function sjekk() {
+    return Promise.all([
+      DASH_API.fetchHistorikk().catch(e => ({ _feil: e.message })),
+      DASH_API.fetchKpisFil().catch(() => null),
+    ]).then(([h, fil]) => {
+      if (h && h._feil) { setStatus({ feil: h._feil }); return; }
+      setStatus({ sheets: h, fil, lik: lik(h && h.data, fil) });
+    });
+  }
+  useStEffect(() => { sjekk(); }, []);
+
+  function flytt() {
+    setBusy(true); setMsg('');
+    DASH_API.fetchKpisFil()
+      .then(fil => DASH_API.saveHistorikk(fil).then(() => DASH_API.fetchHistorikk()).then(h => {
+        if (!lik(h && h.data, fil)) throw new Error('kopien i Sheets er ikke identisk med fila — fila beholdes, prøv igjen');
+        setMsg('Kopiert og kontrollert: Sheets er identisk med fila.');
+      }))
+      .catch(e => setMsg('Kunne ikke flytte: ' + e.message))
+      .then(sjekk).then(() => setBusy(false));
+  }
+
+  if (!status) return <div className="dim" style={{ fontSize: 12 }}>Sjekker …</div>;
+  if (status.feil) return (
+    <div className="dim" style={{ fontSize: 12, lineHeight: 1.6 }}>
+      Krever oppdatert Code.gs i Apps Script (ny versjon). Til da leses historikken fra fila i repoet.
+    </div>
+  );
+  const { sheets, fil } = status;
+  const rad = (etikett, verdi) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 12.5 }}>
+      <span className="dim">{etikett}</span><span style={{ textAlign: 'right' }}>{verdi}</span>
+    </div>
+  );
+  return (
+    <>
+      <div className="dim" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
+        Oppmøte 2023–april 2026, kohorter, avgang pr. år og prisfordeling lå i en fil i det offentlige
+        repoet. Her flyttes de til Sheets, og kopien kontrolleres mot fila før fila slettes.
+      </div>
+      {rad('Leses fra', sheets ? <strong style={{ color: 'var(--green-ink)' }}>Sheets</strong> : <strong style={{ color: 'var(--coral-ink)' }}>Fila i repoet</strong>)}
+      {rad('I Sheets', sheets ? `lagret ${fmtDate(sheets.oppdatert)}` : 'ikke flyttet ennå')}
+      {rad('Fila i repoet', fil ? 'finnes' : 'slettet')}
+      {sheets && fil && rad('Kontroll', status.lik
+        ? <strong style={{ color: 'var(--green-ink)' }}>Identisk ✓ — fila kan slettes</strong>
+        : <strong style={{ color: 'var(--coral-ink)' }}>Ikke identisk — flytt på nytt</strong>)}
+      {isStyre && fil && (!sheets || !status.lik) && (
+        <button className="btn primary sm" style={{ marginTop: 14 }} disabled={busy} onClick={flytt}>
+          {busy ? 'Flytter …' : (sheets ? 'Flytt til Sheets på nytt' : 'Flytt til Sheets')}
+        </button>
+      )}
+      {!isStyre && !sheets && <div className="dim" style={{ fontSize: 11.5, marginTop: 12 }}>Bare styret kan flytte.</div>}
+      {msg && <div className="dim" style={{ fontSize: 12, marginTop: 10 }}>{msg}</div>}
+    </>
+  );
+}
+
+Object.assign(window, { TerskelSkjema, SnapshotPanel, HendelsePanel, TrenerPanel, HistorikkPanel, TERSKEL_FELT, tersklerFra });

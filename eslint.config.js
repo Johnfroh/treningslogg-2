@@ -180,7 +180,7 @@ module.exports = [
         // today-app.jsx
         Today: 'readonly', tdSkjulteIder: 'readonly', TD_BORTE_UKER: 'readonly',
         // settings-panels.jsx
-        TerskelSkjema: 'readonly', SnapshotPanel: 'readonly', HendelsePanel: 'readonly', TrenerPanel: 'readonly',
+        TerskelSkjema: 'readonly', SnapshotPanel: 'readonly', HendelsePanel: 'readonly', TrenerPanel: 'readonly', HistorikkPanel: 'readonly',
         TERSKEL_FELT: 'readonly', tersklerFra: 'readonly',
         // trends-app.jsx
         Trender: 'readonly', periodeRange: 'readonly', sammenlignRange: 'readonly',

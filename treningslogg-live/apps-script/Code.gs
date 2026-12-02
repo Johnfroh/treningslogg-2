@@ -65,6 +65,10 @@ const SHEET_NAMES = {
   // Registeret overskrives, så dette er eneste spor av at noen gikk fra
   // introkurs til vanlig medlemskap — grunnlaget for konverteringstallet.
   dashKategoriBytter: 'dash_kategori_bytter',
+  // Historiske nøkkeltall (oppmøte 2023–april 2026, kohorter, avgang pr. år,
+  // prisfordeling) som før lå i dashboard/data/kpis.json i det offentlige
+  // repoet. Lagret som JSON delt over flere celler (maks 50 000 tegn pr. celle).
+  dashHistorikk: 'dash_historikk',
   // Kopi av de fire arkene en medlemsimport skriver til, tatt rett før
   // importen. Overskrives ved neste import. Rulles tilbake med
   // _gjenopprettForrigeImport() fra editoren.
@@ -136,6 +140,7 @@ const DASH_DEPARTED_COLS = ['id','navn','kategori','innmeldingsdato','sluttet','
 // et ekte medlemskap, som begge kan ha kategori Annet). Navn står bare for
 // lesbarhet i arket — dashboardet får id, ikke navn.
 const DASH_KATEGORI_BYTTE_COLS = ['id','navn','fra','til','medlemstype','dato','updatedAt'];
+const DASH_HISTORIKK_COLS = ['del','json','oppdatert'];
 // dash_att_historikk: én rad pr. person pr. økt fra gamle Spond-eksporter.
 const DASH_ATT_HIST_COLS = ['memberId','memberName','date','time','title'];
 // dash_settings: nøkkel/verdi for driftsterskler + hvem som endret sist.
@@ -208,6 +213,7 @@ function handle(e, method) {
       case 'bmSetWeekGoal':   return json({ ok: true, data: bmSetWeekGoal(body.user, body.program, body.week, body.value) });
       // Klubbdashboard (/dashboard)
       case 'dashList':          return json({ ok: true, data: dashList() });
+      case 'dashHistorikk':    return json({ ok: true, data: dashHistorikkHent() });
       case 'dashGrade':         return json({ ok: true, data: dashGrade(body.events) });
       case 'dashUndoLast':      return json({ ok: true, data: dashUndoLast(body.memberId) });
       case 'dashImportRoster':  return json({ ok: true, data: dashImportRoster(body.members, body.bekreftStorAvgang === true) });
@@ -233,6 +239,7 @@ function handle(e, method) {
       case 'dashEventsList':    return json({ ok: true, data: dashEventsList() });
       case 'dashEventAdd':      return json({ ok: true, data: dashEventAdd(body.event) });
       case 'dashTrainerSave':   return json({ ok: true, data: dashTrainerSave(body.trenere) });
+      case 'dashHistorikkLagre': return json({ ok: true, data: dashHistorikkLagre(body.historikk) });
       case 'dashEventDelete':   return json({ ok: true, data: dashEventDelete(body.id) });
       case 'dashFollowupList':  return json({ ok: true, data: dashFollowupList() });
       case 'dashImportUtmeldinger': return json({ ok: true, data: dashImportUtmeldinger(body.personer) });
@@ -2313,6 +2320,36 @@ function dashEventAdd(ev) {
 
 function dashEventDelete(id) { return deleteRow(SHEET_NAMES.dashEvents, id); }
 
+// ─── Historiske nøkkeltall (tidligere kpis.json) ──────────────────
+// null = ikke flyttet ennå; dashboardet faller da tilbake på fila.
+function dashHistorikkHent() {
+  const rader = dashRows(SHEET_NAMES.dashHistorikk, DASH_HISTORIKK_COLS)
+    .filter(r => r.json !== '' && r.json != null)
+    .sort((a, b) => Number(a.del) - Number(b.del));
+  if (!rader.length) return null;
+  // Hver del starter med «J» (se lagre) — fjernes før delene settes sammen.
+  const tekst = rader.map(r => String(r.json).replace(/^J/, '')).join('');
+  return { data: JSON.parse(tekst), oppdatert: String(rader[0].oppdatert || '') };
+}
+// Erstatter hele historikken. Styre-only (proxyen). Sjekker at det faktisk
+// er nøkkeltall-fila, så et feil objekt ikke kan tømme grunnlaget.
+const DASH_HISTORIKK_DEL = 45000;
+function dashHistorikkLagre(historikk) {
+  if (!historikk || typeof historikk !== 'object' || !historikk.totals || !historikk.signupsPerYear)
+    throw new Error('ugyldig historikk — mangler totals/signupsPerYear');
+  const tekst = JSON.stringify(historikk);
+  const naa = new Date().toISOString();
+  const deler = [];
+  // «J» foran hver del: en del som tilfeldigvis starter med = + - ville
+  // ellers blitt tolket som formel. Kolonnen settes også til ren tekst.
+  for (let i = 0; i < tekst.length; i += DASH_HISTORIKK_DEL) deler.push([deler.length + 1, 'J' + tekst.slice(i, i + DASH_HISTORIKK_DEL), naa]);
+  dashClear(SHEET_NAMES.dashHistorikk, DASH_HISTORIKK_COLS);
+  const sh = sheet(SHEET_NAMES.dashHistorikk);
+  sh.getRange(2, 2, deler.length, 1).setNumberFormat('@');
+  sh.getRange(2, 1, deler.length, DASH_HISTORIKK_COLS.length).setValues(deler);
+  return { tegn: tekst.length, deler: deler.length, oppdatert: naa };
+}
+
 // ─── Trenere (felles liste) ───────────────────────────────────────
 // Legger til eller oppdaterer trenere i trainers-arket. Treff på id eller
 // navn (uten hensyn til store/små bokstaver); eksisterende id beholdes.
@@ -2413,6 +2450,7 @@ function sheet(name) {
               : name === SHEET_NAMES.dashMeta    ? DASH_META_COLS
               : name === SHEET_NAMES.dashDeparted ? DASH_DEPARTED_COLS
               : name === SHEET_NAMES.dashKategoriBytter ? DASH_KATEGORI_BYTTE_COLS
+              : name === SHEET_NAMES.dashHistorikk ? DASH_HISTORIKK_COLS
               : name === SHEET_NAMES.dashMembersForrige ? DASH_MEMBER_COLS
               : name === SHEET_NAMES.dashGradingForrige ? DASH_GRADING_COLS
               : name === SHEET_NAMES.dashDepartedForrige ? DASH_DEPARTED_COLS
