@@ -143,6 +143,12 @@ function ImportModal({ onClose }){
         ) : (
           <div className="dlg-body">
             <div className="import-format"><span className="tag green">{parsed.format}</span><span className="muted">{parsed.members.length} rader lest</span></div>
+            {parsed.mangler && parsed.mangler.length>0 && (
+              <div className="import-err">
+                <strong>Fant ikke: {parsed.mangler.join(', ')}.</strong> Har Spond endret eksporten? Disse feltene blir tomme
+                for alle hvis du importerer — og uten fødselsdato kan ikke barn utenfor juniortypene skjermes.
+              </div>
+            )}
             <div className="import-stats">
               <div className="ist green"><div className="n">{diff.added.length - antKoblet}</div><div className="l">Nye medlemmer</div></div>
               <div className="ist blue"><div className="n">{diff.matched.length + antKoblet}</div><div className="l">Oppdateres</div></div>
