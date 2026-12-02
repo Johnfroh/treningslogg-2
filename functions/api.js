@@ -22,6 +22,7 @@ const STYRE_HANDLINGER = new Set([
   'dashEventDelete',
   'dashTrainerSave',    // felles trenerliste (kalender, trener-appen, gradering)
   'dashHistorikkLagre', // historiske nøkkeltall (tidligere kpis.json)
+  'dashAttHistorikkImport', // oppmøtehistorikk (dash_att_historikk)
 ]);
 
 export async function onRequest(context) {

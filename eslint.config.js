@@ -147,7 +147,7 @@ module.exports = [
         // utmeldinger-import.jsx
         UtmeldingerImportModal: 'readonly', parseUtmeldinger: 'readonly',
         // attendance-import.jsx
-        parseAttendanceFile: 'readonly', AttendanceImportModal: 'readonly',
+        parseAttendanceFile: 'readonly', AttendanceImportModal: 'readonly', HistorikkOppmoteModal: 'readonly',
         // cleanup-modal.jsx
         CleanupModal: 'readonly',
         // rapport.jsx

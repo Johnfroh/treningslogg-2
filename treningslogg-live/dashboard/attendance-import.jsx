@@ -17,8 +17,13 @@ function _attGroup(raw){
 }
 function _attLooksLikeTraining(raw){
   const s = String(raw||'').toLowerCase();
-  const skip = ['dugnad','krafttak','gulvtrekk','veggmatter','info-møte','infomøte','gradering',
-    'leir','sommerleir','klubbcamp','klubbsamling','konkurranse','turnering','stevne','cup'];
+  // «møte» fanger foreldremøte/infomøte/styremøte, «avslutning» juleavslutning,
+  // «konk» internkonk/konkurranse.
+  const skip = ['dugnad','krafttak','gulvtrekk','veggmatter','møte','gradering',
+    'leir','sommerleir','klubbcamp','klubbsamling','konk','turnering','stevne','cup','avslutning','sosial'];
+  // «Konkurransetrening», «Ekstratrening», «Bonustrening» er trening —
+  // med mindre det er en avslutning eller et møte.
+  if (s.includes('trening') && !/avslutning|møte/.test(s)) return true;
   return !skip.some(w => s.includes(w));
 }
 
@@ -180,4 +185,128 @@ function AttendanceImportModal({ onClose }){
   );
 }
 
-Object.assign(window, { parseAttendanceFile, AttendanceImportModal });
+
+/* Oppmøtehistorikk: samme Spond-rutenett, men for eldre perioder. Radene går
+   til dash_att_historikk (per medlem), ikke til økter/oppmøte — se
+   dashAttHistorikkImport i Code.gs for hvorfor. Først en prøvekjøring som
+   viser hva som er nytt, så lagring. Bare før grensen der oppmøtet i Sheets
+   begynner; samme oppmøte telles aldri to ganger. */
+function HistorikkOppmoteModal({ onClose }){
+  const [busy, setBusy] = useAi(false);
+  const [err, setErr] = useAi('');
+  const [fil, setFil] = useAi(null);     // { rader, okter, personer, fra, til, hoppetOver }
+  const [prove, setProve] = useAi(null);
+  const [done, setDone] = useAi(null);
+  const [drag, setDrag] = useAi(false);
+
+  const nyVersjon = async () => {
+    if (window.tlNyVersjon && await window.tlNyVersjon())
+      throw new Error('Dashboardet er oppdatert siden du åpnet siden. Last siden på nytt (Cmd/Ctrl+Shift+R) først.');
+  };
+  async function handleFile(file){
+    if(!file) return;
+    setErr(''); setBusy(true); setFil(null); setProve(null);
+    try {
+      await nyVersjon();
+      const evs = await parseAttendanceFile(file);
+      const idag = isoLokal(new Date());
+      const brukes = evs.filter(e => e.training && e.date <= idag);
+      if(!brukes.length) throw new Error('Fant ingen treningsøkter med oppmøte i fila.');
+      const rader = [];
+      const pers = new Set();
+      brukes.forEach(e => e.attendees.forEach(n => { pers.add(n); rader.push({ navn:n, dato:e.date, tid:e.time, tittel:e.title }); }));
+      const datoer = brukes.map(e => e.date).sort();
+      setFil({ rader, okter: brukes.length, personer: pers.size, fra: datoer[0], til: datoer[datoer.length-1],
+        hoppetOver: evs.length - brukes.length });
+      setProve(await DASH_API.importAttHistorikk(rader, true));
+    } catch(e){
+      setErr(/unknown action/i.test(e.message||'') ? 'Krever oppdatert Code.gs i Apps Script (ny versjon).' : (e.message || 'Kunne ikke lese fila.'));
+    }
+    setBusy(false);
+  }
+  async function apply(){
+    setBusy(true); setErr('');
+    try { await nyVersjon(); setDone(await DASH_API.importAttHistorikk(fil.rader, false)); }
+    catch(e){ setErr(e.message || 'Import feilet.'); }
+    setBusy(false);
+  }
+  function onDrop(e){ e.preventDefault(); setDrag(false); handleFile(e.dataTransfer.files[0]); }
+  const aar = p => Object.keys(p.perAar||{}).sort().map(y => `${y}: ${fmtN(p.perAar[y])}`).join(' · ');
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal import-modal" onClick={e=>e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <div className="modal-kicker">Eldre perioder</div>
+            <div className="modal-title">Importer oppmøtehistorikk</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Lukk">✕</button>
+        </div>
+        {done ? (
+          <div className="dlg-body">
+            <div className="import-done">
+              <div className="big-check">✓</div>
+              <div className="modal-title" style={{marginBottom:6}}>Historikk importert</div>
+              <div className="muted" style={{fontSize:13, lineHeight:1.7}}>
+                <strong>{fmtN(done.nye)}</strong> oppmøter lagt til{done.finnes ? <> · {fmtN(done.finnes)} fantes fra før</> : null}.<br/>
+                Last siden på nytt for å se tallene. Angre: kjør <code>_angreSisteHistorikkImport</code> i Apps Script-editoren.
+              </div>
+            </div>
+            <div className="modal-foot"><button className="btn primary" onClick={onClose}>Ferdig</button></div>
+          </div>
+        ) : !fil ? (
+          <div className="dlg-body">
+            <label className={'dropzone'+(drag?' over':'')}
+              onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={onDrop}>
+              <input type="file" accept=".xlsx" style={{display:'none'}} onChange={e=>handleFile(e.target.files[0])}/>
+              <div className="dz-icon">⤓</div>
+              <div className="dz-main">{busy? 'Leser fil …' : 'Slipp Spond-oppmøterutenett her, eller klikk for å velge'}</div>
+              <div className="dz-sub">.xlsx · samme rutenett som den ukentlige importen, for en eldre periode</div>
+            </label>
+            {err && <div className="import-err">{err}</div>}
+            <div className="import-howto">
+              <div className="kv-h">Slik fungerer det</div>
+              <ul>
+                <li>Brukes for perioder <strong>før</strong> oppmøtet begynte å ligge i Sheets — for eksempel juniorene høsten 2025.</li>
+                <li>Oppmøtet legges i historikken per medlem: økter siden gradering, stripelista, milepæler og medlemsprofilen.</li>
+                <li>Du ser hva som er nytt før noe lagres. Samme oppmøte telles aldri to ganger.</li>
+                <li>Spond tar bare med <strong>dagens medlemmer</strong> i rutenettet — de som har sluttet, kan ikke hentes inn.</li>
+              </ul>
+            </div>
+          </div>
+        ) : (
+          <div className="dlg-body">
+            <div className="import-format"><span className="tag green">Spond-rutenett</span>
+              <span className="muted">{fmtN(fil.okter)} treningsøkter · {fmtN(fil.personer)} personer · {fil.fra} → {fil.til}</span></div>
+            {fil.hoppetOver>0 && <div className="dim" style={{fontSize:12, margin:'6px 0'}}>{fil.hoppetOver} kolonner hoppet over (ikke trening, eller fram i tid).</div>}
+            {busy && !prove && <div className="dim" style={{fontSize:12}}>Sjekker mot historikken …</div>}
+            {prove && (
+              <div className="import-stats">
+                <div className="ist green"><div className="n">{fmtN(prove.nye)}</div><div className="l">Nye oppmøter</div></div>
+                <div className="ist blue"><div className="n">{fmtN(prove.finnes)}</div><div className="l">Finnes fra før</div></div>
+                <div className="ist coral"><div className="n">{fmtN(prove.etterGrense)}</div><div className="l">Ligger allerede i Sheets</div></div>
+              </div>
+            )}
+            {prove && (
+              <div className="dim" style={{fontSize:12, lineHeight:1.7, margin:'10px 0'}}>
+                {prove.nye>0 && <>Nye pr. år: {aar(prove)}.<br/></>}
+                {prove.grense && <>Oppmøte fra {prove.grense} ligger allerede i Sheets og hoppes over.<br/></>}
+                {prove.umatchet>0 && <>{prove.umatchet} {prove.umatchet===1?'navn':'navn'} er ikke koblet til registeret (lagres, og telles når navnet kobles): {prove.umatchetNavn.join(', ')}{prove.umatchet>prove.umatchetNavn.length?' …':''}.<br/></>}
+                Fila har bare med dagens medlemmer — oppmøtet til dem som har sluttet, finnes ikke i den.
+              </div>
+            )}
+            {err && <div className="import-err">{err}</div>}
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={()=>{ setFil(null); setProve(null); setErr(''); }}>Velg en annen fil</button>
+              <button className="btn primary" disabled={busy || !prove || !prove.nye} onClick={apply}>
+                {prove && prove.nye ? `Importer ${fmtN(prove.nye)} oppmøter` : 'Ingenting nytt å importere'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+Object.assign(window, { parseAttendanceFile, AttendanceImportModal, HistorikkOppmoteModal });
