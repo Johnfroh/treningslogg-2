@@ -61,6 +61,10 @@ const SHEET_NAMES = {
   // overskrives ved hver import, så uten dette arket finnes det ingen
   // historikk over hvem som har sluttet — og churn kan ikke regnes.
   dashDeparted: 'dash_departed',
+  // Bytte av medlemstype mellom to medlemsimporter (Introkurs → Student …).
+  // Registeret overskrives, så dette er eneste spor av at noen gikk fra
+  // introkurs til vanlig medlemskap — grunnlaget for konverteringstallet.
+  dashKategoriBytter: 'dash_kategori_bytter',
   // Driftsinnstillinger («I dag»-terskler) — lå tidligere i hver nettleser.
   dashSettings: 'dash_settings',
   // Ukentlige aggregater. Registeret overskrives ved hver import, så uten
@@ -117,6 +121,11 @@ const DASH_META_COLS = ['key','value'];
 // Den som er medlem i dag, holdes utenfor churn uansett rad (dashDepartedStats)
 // — gjeninnmelding er ofte feilføring eller bytte av medlemskap i Spond.
 const DASH_DEPARTED_COLS = ['id','navn','kategori','innmeldingsdato','sluttet','updatedAt','gjeninnmeldt','kilde'];
+// dash_kategori_bytter: én rad pr. bytte. 'dato' er importdagen byttet ble
+// sett, 'medlemstype' er Spond-teksten etter bytte (skiller «Ikke aktiv» fra
+// et ekte medlemskap, som begge kan ha kategori Annet). Navn står bare for
+// lesbarhet i arket — dashboardet får id, ikke navn.
+const DASH_KATEGORI_BYTTE_COLS = ['id','navn','fra','til','medlemstype','dato','updatedAt'];
 // dash_att_historikk: én rad pr. person pr. økt fra gamle Spond-eksporter.
 const DASH_ATT_HIST_COLS = ['memberId','memberName','date','time','title'];
 // dash_settings: nøkkel/verdi for driftsterskler + hvem som endret sist.
@@ -587,7 +596,7 @@ function _setupAttendanceMemberId() {
 
 function dashList() {
   return { members: dashReadMembers().map(dashMaskMember_), meta: dashGetMeta(), live: dashLiveOppmote(),
-    departed: dashDepartedStats() };
+    departed: dashDepartedStats(), kategoriBytter: dashKategoriBytter_() };
 }
 
 // ─── Personvern: maskering av mindreårige ──────────────────────────
@@ -1467,6 +1476,7 @@ function dashImportRoster(members, bekreftStorAvgang) {
   // Før registeret overskrives: noter hvem som forsvant, og hvem som er
   // tilbake. Dette er eneste sted vi kan se det — etterpå er de borte.
   const avgang = dashTrackDepartures(members);
+  const bytter = dashTrackKategoriBytter_(members);
   // Graderingene til dem som faller ut NÅ, arkiveres også.
   const forrigeHist = dashReadGradingGrouped();
   Object.keys(iRegisteret).forEach(id => {
@@ -1474,6 +1484,12 @@ function dashImportRoster(members, bekreftStorAvgang) {
     arkiv[id] = forrigeHist[id].map(r => DASH_GRADING_COLS.map(c =>
       (c === 'date' ? ymd(r[c]) : (r[c] == null ? '' : r[c]))));
   });
+  // «Behold» (svart i importvinduet: ikke sluttet, selv om de mangler i
+  // fila): klienten sender bare { id, _behold: true }. Raden kopieres fra
+  // registeret her — klienten har bare den maskerte versjonen av barn, og
+  // ville ellers overskrevet navn og kontaktinfo.
+  const forrigeRad = {};
+  dashRows(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS).forEach(r => { if (r.id) forrigeRad[String(r.id)] = r; });
   dashClear(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS);
   dashClear(SHEET_NAMES.dashGrading, DASH_GRADING_COLS);
   const now = new Date().toISOString();
@@ -1481,6 +1497,14 @@ function dashImportRoster(members, bekreftStorAvgang) {
   const gRows = [];
   let gjenopprettet = 0;
   members.forEach(m => {
+    if (m && m._behold) {
+      const gml = forrigeRad[String(m.id)];
+      if (!gml) return;
+      mRows.push(DASH_MEMBER_COLS.map(c => (c === 'updatedAt' ? now : (gml[c] == null ? '' : gml[c]))));
+      (forrigeHist[String(m.id)] || []).forEach(r => gRows.push(DASH_GRADING_COLS.map(c =>
+        (c === 'date' ? ymd(r[c]) : (r[c] == null ? '' : r[c])))));
+      return;
+    }
     let g = m.grading || {};
     // Gjeninnmeldt: klienten kjenner dem ikke (de var ikke i registeret) og
     // sender en blank historikk. Finnes det et arkiv, er det fasiten — med
@@ -1518,7 +1542,43 @@ function dashImportRoster(members, bekreftStorAvgang) {
   if (gRows.length) sheet(SHEET_NAMES.dashGrading).getRange(2, 1, gRows.length, DASH_GRADING_COLS.length).setValues(gRows);
   dashSetMeta({ rosterImportedAt: now, rosterCount: members.length });
   return { total: members.length, gradingEvents: gRows.length,
-    sluttet: avgang.sluttet, gjeninnmeldt: avgang.gjeninnmeldt, beltGjenopprettet: gjenopprettet };
+    sluttet: avgang.sluttet, gjeninnmeldt: avgang.gjeninnmeldt, beltGjenopprettet: gjenopprettet,
+    kategoriBytter: bytter.antall, fraIntro: bytter.fraIntro };
+}
+
+// Sammenlign kategorien i forrige register med importen (samme id = samme
+// person; klienten bevarer id for alle som matches eller kobles manuelt).
+// Må kalles FØR dash_members tømmes.
+function dashTrackKategoriBytter_(members) {
+  const forrige = {};
+  dashRows(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS).forEach(r => {
+    if (r.id) forrige[String(r.id)] = String(r.kategori || '');
+  });
+  const now = new Date().toISOString();
+  const idag = now.slice(0, 10);
+  const nye = [];
+  let fraIntro = 0;
+  members.forEach(m => {
+    if (!m || !m.id) return;
+    const fra = forrige[String(m.id)];
+    const til = String(m.kategori || '');
+    if (!fra || !til || fra === til) return;
+    nye.push([String(m.id), String(m.navn || ''), fra, til, String(m.medlemstype || ''), idag, now]);
+    if (fra === 'Introkurs') fraIntro++;
+  });
+  if (nye.length) {
+    const sh = sheet(SHEET_NAMES.dashKategoriBytter);
+    sh.getRange(sh.getLastRow() + 1, 1, nye.length, DASH_KATEGORI_BYTTE_COLS.length).setValues(nye);
+  }
+  return { antall: nye.length, fraIntro: fraIntro };
+}
+
+// Til dashboardet: uten navn (id kobles mot registeret i frontend).
+function dashKategoriBytter_() {
+  return dashRows(SHEET_NAMES.dashKategoriBytter, DASH_KATEGORI_BYTTE_COLS)
+    .filter(r => r.id)
+    .map(r => ({ id: String(r.id), fra: String(r.fra || ''), til: String(r.til || ''),
+      medlemstype: String(r.medlemstype || ''), dato: r.dato ? ymd(r.dato) : '' }));
 }
 
 // Historikk som bare består av innmeldingen (hvitt belte) — det klienten
@@ -2263,6 +2323,7 @@ function sheet(name) {
               : name === SHEET_NAMES.dashVippsProd ? DASH_VIPPS_PROD_COLS
               : name === SHEET_NAMES.dashMeta    ? DASH_META_COLS
               : name === SHEET_NAMES.dashDeparted ? DASH_DEPARTED_COLS
+              : name === SHEET_NAMES.dashKategoriBytter ? DASH_KATEGORI_BYTTE_COLS
               : name === SHEET_NAMES.dashSettings ? DASH_SETTINGS_COLS
               : name === SHEET_NAMES.dashSnapshots ? DASH_SNAPSHOT_COLS
               : name === SHEET_NAMES.dashEvents ? DASH_EVENT_COLS

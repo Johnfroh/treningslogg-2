@@ -27,7 +27,10 @@ function gradingFromBelt(bi, joinISO) {
 // Ren diff for forhåndsvisning. Matcher på id (stabil slug) først, så e-post,
 // så normalisert navn — slik at maskerte barn (kun fornavn) fortsatt matches
 // på id ved re-import og ikke mister beltehistorikk.
-function diffRoster(current, incoming) {
+// koblinger: { [eksisterende id]: indeks i incoming } — «samme person som …»
+// valgt i importvinduet (byttet e-post eller navn i Spond). Kobles først, så
+// en automatisk match ikke kan ta personen før koblingen.
+function diffRoster(current, incoming, koblinger) {
   const byId = {}, byEmail = {}, byName = {};
   for (const m of current) {
     if (m.id) byId[m.id] = m;
@@ -36,13 +39,25 @@ function diffRoster(current, incoming) {
   }
   const matched = [], added = [];
   const seen = new Set();
+  const tvunget = new Set();
+  Object.keys(koblinger || {}).forEach(exId => {
+    const ex = byId[exId], im = incoming[koblinger[exId]];
+    if (!ex || !im || seen.has(ex.id) || tvunget.has(im)) return;
+    matched.push({ incoming: im, existing: ex, koblet: true });
+    seen.add(ex.id); tvunget.add(im);
+  });
   for (const im of incoming) {
+    if (tvunget.has(im)) continue;
     const hit = (im.id && byId[im.id]) || (im.epost && byEmail[im.epost.toLowerCase()]) || byName[normName(im.navn)];
     if (hit && !seen.has(hit.id)) { matched.push({ incoming: im, existing: hit }); seen.add(hit.id); }
     else added.push(im);
   }
   const removed = current.filter(m => !seen.has(m.id));
-  return { matched, added, removed };
+  // Bytte av medlemstype for dem som matcher (Introkurs → Student …).
+  const bytter = matched
+    .filter(x => x.existing.kategori && x.incoming.kategori && x.existing.kategori !== x.incoming.kategori)
+    .map(x => ({ existing: x.existing, incoming: x.incoming, fra: x.existing.kategori, til: x.incoming.kategori }));
+  return { matched, added, removed, bytter };
 }
 
 // Vakt mot cache-skjevhet mellom api.js (script-tag) og jsx-ene (Babel-fetch):
@@ -64,6 +79,8 @@ function MembersProvider({ children }) {
   // statiske kpis.json slutter. Eldre backend uten feltet gir null, og da
   // faller dashboardet tilbake på de statiske tallene alene.
   const [departed, setDeparted] = React.useState(null);
+  // Bytte av medlemstype mellom importer (dash_kategori_bytter) — id, fra, til, dato.
+  const [kategoriBytter, setKategoriBytter] = React.useState(null);
   const [access, setAccess] = React.useState({ email: null, isStyre: false, configured: false });
   // Driftsterskler fra dash_settings. null = ikke lastet ennå / Sheets svarte
   // ikke — da brukes DASH_API.SETTING_DEFAULTS og dashboardet sier fra.
@@ -102,6 +119,7 @@ function MembersProvider({ children }) {
         setMeta(dash.meta || {});
         setLive(dash.live || null);
         setDeparted(dash.departed || null);
+        setKategoriBytter(dash.kategoriBytter || null);
         setOkonomi({ months, keys: Object.keys(months).sort() });
         setSettings(innst);
         setEvents(hendelser || []);
@@ -228,16 +246,26 @@ function MembersProvider({ children }) {
     overridesCount() { return 0; },
 
     // ---- månedlig register-import ----
-    // bekreftStorAvgang: brukeren har sett og godtatt at mange forsvinner
-    // (backend avviser ellers importen — se dashImportRoster i Code.gs).
-    importRoster(incoming, bekreftStorAvgang) {
+    // svar: { [id]: 'sluttet' | 'behold' | { samme: indeks i incoming } } for
+    // hver som mangler i fila. Alle må ha svar — da har brukeren bekreftet
+    // hver avgang, og backendens sperre for stor avgang er besvart.
+    importRoster(incoming, svar) {
       if (loadError || !Array.isArray(members)) {
         return Promise.reject(new Error('Registeret er ikke lastet — last siden på nytt før du importerer.'));
       }
+      svar = svar || {};
       const cur = members;
-      const { matched, added, removed } = diffRoster(cur, incoming);
+      const koblinger = {};
+      Object.keys(svar).forEach(id => { if (svar[id] && svar[id].samme != null) koblinger[id] = svar[id].samme; });
+      const { matched, added, removed } = diffRoster(cur, incoming, koblinger);
+      const ubesvart = removed.filter(m => svar[m.id] !== 'sluttet' && svar[m.id] !== 'behold');
+      if (ubesvart.length) {
+        return Promise.reject(new Error(`Svar på alle som mangler i fila (${ubesvart.length} gjenstår).`));
+      }
+      const behold = removed.filter(m => svar[m.id] === 'behold');
       const matchMap = new Map(matched.map(x => [x.incoming, x.existing]));
-      const usedIds = new Set();
+      // Beholdte id-er er opptatt: et nytt medlem skal ikke få samme id.
+      const usedIds = new Set(behold.map(m => m.id));
       const result = [];
       for (const im of incoming) {
         const ex = matchMap.get(im);
@@ -252,10 +280,14 @@ function MembersProvider({ children }) {
         const oppmote = ex ? ex.oppmote : (im.oppmote || { checkins: 0, invitert: null, pct: null, sisteOppmote: null });
         result.push({ ...im, id, grading, oppmote });
       }
-      return DASH_API.importRoster(result, bekreftStorAvgang)
-        .then(svar => reload().then(() => svar || {}))
-        .then(svar => ({ added: added.length, updated: matched.length, removed: removed.length, total: result.length,
-          gjeninnmeldt: svar.gjeninnmeldt || 0, beltGjenopprettet: svar.beltGjenopprettet || 0 }));
+      // Bare id + merke: Code.gs kopierer raden fra registeret (se _behold).
+      behold.forEach(m => result.push({ id: m.id, _behold: true }));
+      return DASH_API.importRoster(result, true)
+        .then(r => reload().then(() => r || {}))
+        .then(r => ({ added: added.length, updated: matched.length, removed: removed.length - behold.length,
+          beholdt: behold.length, koblet: matched.filter(x => x.koblet).length, total: result.length,
+          gjeninnmeldt: r.gjeninnmeldt || 0, beltGjenopprettet: r.beltGjenopprettet || 0,
+          kategoriBytter: r.kategoriBytter, fraIntro: r.fraIntro }));
     },
     rosterActive() { return true; },
     clearRoster() { return reload(); },
@@ -320,7 +352,7 @@ function MembersProvider({ children }) {
     importedCount() { return (okonomi && okonomi.keys) ? okonomi.keys.length : 0; },
   };
 
-  return React.createElement(MembersCtx.Provider, { value: { members, byId, actions, okonomi, okonomiActions, meta, live, departed, access, loading, loadError,
+  return React.createElement(MembersCtx.Provider, { value: { members, byId, actions, okonomi, okonomiActions, meta, live, departed, kategoriBytter, access, loading, loadError,
       settings, events, followup } }, children);
 }
 

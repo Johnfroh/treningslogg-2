@@ -173,6 +173,8 @@ window.DASH_API = (function () {
         // Avgangshistorikk (dash_departed). Eldre backend uten feltet gir null,
         // og da faller churn-tallene tilbake på det statiske grunnlaget.
         departed: d.departed || null,
+        // Bytte av medlemstype mellom importer (dash_kategori_bytter), uten navn.
+        kategoriBytter: d.kategoriBytter || null,
       }));
     },
     // Innlogget identitet + om e-posten er på styre-lista. Robust: feiler den
