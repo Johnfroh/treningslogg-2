@@ -635,20 +635,8 @@ function buildRapportData(fra, til, ctx){
   // videre (avgang som Introkurs, eller bytte til «Ikke aktiv»). Byttene
   // spores fra første import med ny Code.gs; avganger før den datoen telles
   // ikke, ellers ville andelen startet kunstig lavt.
-  let konvertering=null;
-  const kb=c.kategoriBytter;
-  if(Array.isArray(kb)){
-    const start=kb.reduce((m,r)=> (MR_ISO.test(r.dato||'') && (!m || r.dato<m)) ? r.dato : m, '');
-    const iPer = iso => MR_ISO.test(iso||'') && iPeriode(iso.slice(0,7));
-    const fraIntro=kb.filter(r=> r.fra==='Introkurs' && r.til!=='Introkurs' && iPer(r.dato));
-    const ikkeAktiv = r => /ikke\s*aktiv/i.test(r.medlemstype||'');
-    const videre=fraIntro.filter(r=> !ikkeAktiv(r)).length;
-    const ikkeVidere = start
-      ? sluttet.filter(r=> mrErIntroAvgang(r) && r.sluttet>=start).length + fraIntro.filter(ikkeAktiv).length
-      : 0;
-    const n=videre+ikkeVidere;
-    konvertering={ start, videre, ikkeVidere, andel: (start && n)? videre/n : null };
-  }
+  // Felles regel: introKonvertering() i dashboard-shared.jsx.
+  const konvertering=introKonvertering(c.kategoriBytter, (dep && dep.rows) || [], iso => iPeriode(iso.slice(0,7)));
 
   // --- Funn: det som skiller seg ut ---
   // Enkle regler, med sperrer så de ikke peker på det alle vet: minst 3 økter
