@@ -175,6 +175,8 @@ window.DASH_API = (function () {
         departed: d.departed || null,
         // Bytte av medlemstype mellom importer (dash_kategori_bytter), uten navn.
         kategoriBytter: d.kategoriBytter || null,
+        // Felles trenerliste (trainers-arket). null = eldre backend.
+        trenere: Array.isArray(d.trenere) ? d.trenere : null,
       }));
     },
     // Innlogget identitet + om e-posten er på styre-lista. Robust: feiler den
@@ -240,6 +242,8 @@ window.DASH_API = (function () {
     saveSettings(values, av) { return post({ action: 'dashSettingsSet', values, av: av || '' }); },
     snapshotNow() { return post({ action: 'dashSnapshotNow' }); },
     addEvent(event) { return post({ action: 'dashEventAdd', event }); },
+    // trenere: [{ id?, name, active, graderer }] — legges til eller oppdateres.
+    saveTrainers(trenere) { return post({ action: 'dashTrainerSave', trenere }); },
     deleteEvent(id) { return post({ action: 'dashEventDelete', id }); },
     addFollowup(row) { return post({ action: 'dashFollowupAdd', row }); },
     // Spond-eksporten av tidligere medlemmer, slått sammen til én pr. person.

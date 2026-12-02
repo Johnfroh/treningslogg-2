@@ -248,4 +248,88 @@ function HendelsePanel({ isStyre }) {
   );
 }
 
-Object.assign(window, { TerskelSkjema, SnapshotPanel, HendelsePanel, TERSKEL_FELT, tersklerFra });
+/* Trenere — felles liste i trainers-arket. «Logger økter» styrer hvem som
+   kan velges når økter føres (kalenderen og trener-appen), «Graderer» hvem
+   som kan stå som «Gradert av». Ingen sletting: den som slutter, slås av, og
+   navnet står fortsatt på gamle økter og graderinger. Styret endrer. */
+function TrenerPanel({ isStyre }) {
+  const { trenere, actions } = useMembers();
+  const [navn, setNavn] = useSt('');
+  const [logger, setLogger] = useSt(true);
+  const [graderer, setGraderer] = useSt(true);
+  const [busy, setBusy] = useSt(false);
+  const [msg, setMsg] = useSt('');
+
+  if (!Array.isArray(trenere)) return (
+    <div className="dim" style={{ fontSize: 12, lineHeight: 1.6 }}>
+      Trenerlista krever oppdatert Code.gs i Apps Script (ny versjon). Til da brukes standardlista i graderingen.
+    </div>
+  );
+  const { alle } = trenerOversikt(trenere);
+
+  function lagre(t, felt, verdi) {
+    setBusy(true); setMsg('');
+    actions.lagreTrener({ ...t, [felt]: verdi })
+      .catch(e => setMsg('Kunne ikke lagre: ' + e.message))
+      .then(() => setBusy(false));
+  }
+  function leggTil() {
+    const n = navn.trim();
+    if (!n) { setMsg('Skriv inn et navn.'); return; }
+    if (alle.some(t => t.name.trim().toLowerCase() === n.toLowerCase())) { setMsg(`${n} står allerede i lista.`); return; }
+    setBusy(true); setMsg('');
+    actions.lagreTrener({ name: n, active: logger, graderer })
+      .then(() => { setNavn(''); setLogger(true); setGraderer(true); setMsg(`${n} er lagt til.`); })
+      .catch(e => setMsg('Kunne ikke lagre: ' + e.message))
+      .then(() => setBusy(false));
+  }
+  const boks = (t, felt) => (
+    <input type="checkbox" checked={!!t[felt]} disabled={!isStyre || busy}
+      onChange={e => lagre(t, felt, e.target.checked)} aria-label={(felt === 'active' ? 'Logger økter: ' : 'Graderer: ') + t.name} />
+  );
+
+  return (
+    <>
+      <div className="dim" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
+        <strong>Logger økter</strong>: kan velges når økter føres i kalenderen og trener-appen.
+        <strong> Graderer</strong>: kan velges som «Gradert av». En gjesteinstruktør kan også
+        skrives inn direkte i graderingen under «Annen …».
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 80px', gap: '0 10px', alignItems: 'center', fontSize: 12.5 }}>
+        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em' }}>Navn</span>
+        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em', textAlign: 'center' }}>Logger økter</span>
+        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em', textAlign: 'center' }}>Graderer</span>
+        {alle.map(t => (
+          <React.Fragment key={t.name}>
+            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', opacity: (t.active || t.graderer) ? 1 : 0.5 }}>{t.name}</span>
+            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', textAlign: 'center' }}>{boks(t, 'active')}</span>
+            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', textAlign: 'center' }}>{boks(t, 'graderer')}</span>
+          </React.Fragment>
+        ))}
+      </div>
+      {isStyre ? (
+        <div style={{ marginTop: 16 }}>
+          <label className="fld">
+            <span>Ny trener</span>
+            <input value={navn} maxLength={80} placeholder="Fornavn Etternavn"
+              onChange={e => setNavn(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') leggTil(); }} />
+          </label>
+          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5 }}>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input type="checkbox" checked={logger} onChange={e => setLogger(e.target.checked)} /> Logger økter
+            </label>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input type="checkbox" checked={graderer} onChange={e => setGraderer(e.target.checked)} /> Graderer
+            </label>
+            <button className="btn primary sm" disabled={busy || !navn.trim()} onClick={leggTil}>Legg til</button>
+          </div>
+        </div>
+      ) : (
+        <div className="dim" style={{ fontSize: 11.5, marginTop: 12 }}>Bare styret kan endre lista.</div>
+      )}
+      {msg && <div className="dim" style={{ fontSize: 12, marginTop: 10 }}>{msg}</div>}
+    </>
+  );
+}
+
+Object.assign(window, { TerskelSkjema, SnapshotPanel, HendelsePanel, TrenerPanel, TERSKEL_FELT, tersklerFra });

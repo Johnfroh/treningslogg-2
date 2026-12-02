@@ -20,6 +20,7 @@ const STYRE_HANDLINGER = new Set([
   'dashSnapshotNow',
   'dashEventAdd',
   'dashEventDelete',
+  'dashTrainerSave',    // felles trenerliste (kalender, trener-appen, gradering)
 ]);
 
 export async function onRequest(context) {
