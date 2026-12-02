@@ -339,13 +339,15 @@ function mrSamle(okter, nokkel, oppmoteAv){
 const RAPPORT_SEKSJONER = [
   { key:'funn',     gruppe:'Aktivitet',  navn:'Funn — det som skiller seg ut', periode:true },
   // Medlemsbrevet, i den rekkefølgen det leses: tall, gratulerer, fremgang,
-  // topp 5, hva vi trente på, neste måned.
+  // topp 5, hva vi trente på, kommentar.
   { key:'hoydepkt', gruppe:'Medlemsbrev', navn:'Måneden i tall',               periode:true },
   { key:'gratulerer',gruppe:'Medlemsbrev',navn:'Gratulerer — graderinger og milepæler', periode:true },
-  { key:'fremgang', gruppe:'Medlemsbrev', navn:'Størst fremgang i oppmøte',    periode:true },
-  { key:'topp',     gruppe:'Medlemsbrev', navn:'Topp oppmøte (topp 5)',        periode:true },
-  { key:'trente',   gruppe:'Medlemsbrev', navn:'Dette trente vi på',           periode:true, halv:true },
-  { key:'neste',    gruppe:'Medlemsbrev', navn:'Neste måned og hilsen (fritekst)', periode:true, halv:true },
+  { key:'fremgang', gruppe:'Medlemsbrev', navn:'Størst fremgang (topp 5)',     periode:true },
+  // nyttArk: medlemsrapporten har fast oppsett — side 2 starter her.
+  { key:'topp',     gruppe:'Medlemsbrev', navn:'Topp oppmøte (topp 5)',        periode:true, nyttArk:true },
+  { key:'trente',   gruppe:'Medlemsbrev', navn:'Dette trente vi på',           periode:true },
+  // Fylles fra tekstfeltet i eksportvinduet; tomt felt = ingen seksjon.
+  { key:'kommentar',gruppe:'Medlemsbrev', navn:'Kommentar (fritekst)',         periode:true },
   { key:'tall',     gruppe:'Aktivitet',  navn:'Nøkkeltall',                    periode:true },
   { key:'okttyper', gruppe:'Aktivitet',  navn:'Oppmøte pr. økttype',           periode:true },
   { key:'ukedager', gruppe:'Aktivitet',  navn:'Aktivitet pr. ukedag',          periode:true },
@@ -379,8 +381,8 @@ const RAPPORT_PRESETS = [
     hint:'Hittil i år · medlemmer, aktivitet og økonomi',
     seksjoner:['tall','okttyper','ukedager','sammens','belter','geografi','gradert','okonomi','pris'] },
   { key:'medlem', navn:'Medlemsrapport', periode:'forrige',
-    hint:'Forrige måned · gratulerer, fremgang, topp 5, hva vi trente på og neste måned — til medlemmene',
-    seksjoner:['hoydepkt','gratulerer','fremgang','topp','trente','neste'] },
+    hint:'Forrige måned · to sider: gratulerer og fremgang, så topp 5, hva vi trente på og kommentar — til medlemmene',
+    seksjoner:['hoydepkt','gratulerer','fremgang','topp','trente','kommentar'] },
   { key:'innhold', navn:'Innholdsrapport', periode:'forrige',
     hint:'Forrige måned · temaer og hva som ble trent på hver økt',
     seksjoner:['tema','innhold'] },
@@ -481,8 +483,8 @@ function buildRapportData(fra, til, ctx){
   // --- Medlemsbrev: topp oppmøte og fremgang ---
   // Samme kilde som «innom matta» (oppmøte pr. medlem pr. måned), så tallene
   // henger sammen. Topplista tar med alle som står likt med nr. 10.
-  // Topp 5 (med alle som står likt med nr. 5, maks 8). Fremgang viser 10.
-  const TOPP_N=5, TOPP_MAKS=8, FREM_N=10;
+  // Topp 5 (med alle som står likt med nr. 5, maks 8). Fremgang viser 5.
+  const TOPP_N=5, TOPP_MAKS=8, FREM_N=5;
   // Juniorer navngis ikke i medlemsbrevet — de telles bare i totalene.
   const pr=list.filter(m=>!mrErJunior(m)).map(m=>({ id:m.id, navn:mrNavn(m), kategori:m.kategori,
     belte:mrBelteTekst(m), na:sumMnd(m.id,mnd), forr:sumMnd(m.id,mndF) }));
@@ -700,7 +702,7 @@ function buildRapportData(fra, til, ctx){
     intro, stille, borte, borteUker, refDato, sluttet, sluttetFra,
     striper, utenStriper,
     gradert, aktivitet, overTerskel, trendMnd, milepaeler, milepaelJunior,
-    tekster: { neste:String((c.tekster && c.tekster.neste)||'').trim(), hilsen:String((c.tekster && c.tekster.hilsen)||'').trim() },
+    kommentar: String((c.tekster && c.tekster.kommentar)||'').trim(),
     stilleUker, introUker,
     attFrom, umatchede: (live && live.unmatched) || 0,
     okRader, okSum, harOkonomi: Object.keys(okM).length>0 || vipps.length>0,
@@ -870,11 +872,12 @@ const MR_RENDER = {
   fremgang(d){
     if(!d.forrigeDekket) return mrSeksjon('Størst fremgang','',mrTom('Oppmøtedataene går ikke langt nok tilbake til å sammenligne med forrige periode.'));
     if(!d.fremgang.length) return mrSeksjon('Størst fremgang','',mrTom('Ingen med tydelig økning denne gangen.'));
+    // Bare navn, belte og økning — tallene for begge perioder står i Excel.
     const rader=d.fremgang.map(r=>
       `<tr><td><strong>${mrEsc(r.navn)}</strong></td><td class="dim">${mrEsc(r.belte)}</td>` +
-      `<td class="num dim">${r.forr}</td><td class="num">${r.na}</td><td class="num up">+${r.diff}</td></tr>`).join('');
-    return mrSeksjon('Størst fremgang', 'flere økter enn '+d.forrigeNavn,
-      `<table><thead><tr><th>Navn</th><th>Belte</th><th class="num">${mrEsc(d.forrigeNavn)}</th><th class="num">${mrEsc(d.periodeNavn)}</th><th class="num">Økning</th></tr></thead><tbody>${rader}</tbody></table>` +
+      `<td class="num up">+${r.diff}</td></tr>`).join('');
+    return mrSeksjon('Størst fremgang', 'flere økter enn i '+d.forrigeNavn,
+      `<table><thead><tr><th>Navn</th><th>Belte</th><th class="num">Økning</th></tr></thead><tbody>${rader}</tbody></table>` +
       `<div class="note">Med på lista: voksne med minst ${d.fremMin} økter i perioden og minst 2 flere enn i perioden før.</div>`);
   },
   gratulerer(d){
@@ -894,7 +897,10 @@ const MR_RENDER = {
     return mrSeksjon('Gratulerer!', 'graderinger og milepæler i '+d.periodeNavn,
       blokk('Nytt belte', belter.map(g=>rad(g.navn, g.belt+'belte', mrDagMnd(g.dato))).join('')) +
       blokk('Ny stripe', striper.map(g=>rad(g.navn, g.belt+' · '+g.stripes+(g.stripes===1?' stripe':' striper'), mrDagMnd(g.dato))).join('')) +
-      blokk('Milepæler', ms.map(m=>rad(m.navn, m.antall+' økter', d.antMnd>1? mrMndKort(m.ym) : '')).join('')) +
+      (ms.length? `<h3 style="margin-top:10px;margin-bottom:4px">Milepæler</h3><div class="ms">` +
+        MR_MILEPAELER.slice().reverse().filter(t=>ms.some(m=>m.antall===t))
+          .map(t=>`<div><strong>${t} økter:</strong> ${ms.filter(m=>m.antall===t).map(m=>mrEsc(m.navn)).join(', ')}</div>`).join('') +
+        `</div>` : '') +
       (ms.length? msNote.replace('</div>', jr.length? ` I tillegg ${jr.join(' og ')} i juniorgruppa — gratulerer til dere også!</div>` : '</div>') : juniorNote));
   },
   trente(d){
@@ -907,24 +913,19 @@ const MR_RENDER = {
     const minst=dekning>=MR_MINST_DEKNING ? alle.slice().sort((a,b)=> a.okter-b.okter).slice(0,2).map(t=>t.navn) : [];
     const setning=(mest.length? `<strong>Mest trent:</strong> ${mrEsc(liste(mest))}.` : '') +
       (minst.length? ` <strong>Minst trent:</strong> ${mrEsc(liste(minst))}.` : '');
-    // C2B mot C2C som én delt søyle.
+    // C2B mot C2C som tekst — en delt søyle var vanskelig å lese uten forklaring.
     const c2b=alle.find(t=>t.key==='c2b'), c2c=alle.find(t=>t.key==='c2c');
     const nB=c2b? c2b.okter : 0, nC=c2c? c2c.okter : 0;
-    const delt=(nB+nC)>0 ? `<div class="delt">
-        <span class="dl">C2B <strong>${nB}</strong></span>
-        <span class="dt"><span style="width:${Math.round(nB/(nB+nC)*100)}%;background:var(--accent)"></span><span style="flex:1;background:var(--blue)"></span></span>
-        <span class="dl" style="text-align:right"><strong>${nC}</strong> C2C</span></div>` : '';
+    const okt=n=> n===1? 'økt' : 'økter';
+    const delt=(nB+nC)>0 ? `<div class="setning" style="margin-top:6px"><strong>${nB}</strong> ${okt(nB)} C2B · <strong>${nC}</strong> ${okt(nC)} C2C</div>` : '';
     // Antall pr. tema og egne tags står i trenerversjonen (seksjonen «Temaer»).
     return mrSeksjon('Dette trente vi på', `${x.med} av ${x.forventet} økter med instruktør loggført`,
       (setning? `<div class="setning">${setning}</div>` : mrTom('Ingen av øktene har registrert temaer ennå.')) + delt);
   },
-  // Fritekst skrevet i eksportvinduet. Tomt → ingen seksjon.
-  neste(d){
-    const t=d.tekster||{};
-    if(!t.neste && !t.hilsen) return '';
-    return mrSeksjon(t.neste? 'Neste måned' : 'Hilsen fra treneren', '',
-      (t.neste? `<div class="fri">${mrEsc(t.neste)}</div>` : '') +
-      (t.hilsen? (t.neste? '<h3 style="margin-top:14px">Hilsen fra treneren</h3>' : '') + `<div class="fri hilsen">${mrEsc(t.hilsen)}</div>` : ''));
+  // Fritekst skrevet i eksportvinduet, som en boks nederst. Tomt → ingenting.
+  kommentar(d){
+    if(!d.kommentar) return '';
+    return `<div class="sec kommentar"><h2>Kommentar</h2><div class="fri">${mrEsc(d.kommentar)}</div></div>`;
   },
   okttyper(d){
     if(!d.typeListe.length) return mrSeksjon('Oppmøte pr. økttype','',mrTom('Ingen økter i perioden.'));
@@ -1435,18 +1436,15 @@ function lastNedRapportCSV(d, valgte, tittel){
 
 function buildRapportHTML(d, valgte, tittel){
   const valgt=new Set(valgte||[]);
-  // Korte seksjoner merket `halv` som står etter hverandre, settes side om
-  // side — det er det som får medlemsrapporten ned på ett ark.
+  // Rapporter som kan deles (medlemsrapporten) har fast oppsett: seksjoner
+  // merket nyttArk starter på et nytt ark, men bare når noe står før dem.
+  const intern0=mrErIntern(valgte);
   const deler=RAPPORT_SEKSJONER
     .filter(s => valgt.has(s.key) && MR_RENDER[s.key])
-    .map(s => ({ halv:!!s.halv, html:MR_RENDER[s.key](d) }))
+    .map(s => ({ s, html:MR_RENDER[s.key](d) }))
     .filter(x => x.html);
-  let kropp='';
-  for(let i=0; i<deler.length; i++){
-    if(deler[i].halv && deler[i+1] && deler[i+1].halv){
-      kropp+=`<div class="two halv">${deler[i].html}${deler[i+1].html}</div>`; i++;
-    } else kropp+=deler[i].html;
-  }
+  const kropp=deler.map((x,i) => (!intern0 && x.s.nyttArk && i>0)
+    ? `<div class="nyttark">${x.html}</div>` : x.html).join('');
   const navn=mrRapportNavn(tittel, valgte);
   const intern=mrErIntern(valgte);
   // Er alt som er valgt øyeblikksbilder, er perioden meningsløs i overskriften:
@@ -1502,10 +1500,10 @@ function buildRapportHTML(d, valgte, tittel){
   .setning{ font-size:13.5px; line-height:1.7; }
   .funn{ border:1px solid var(--rule); border-left:4px solid var(--accent); border-radius:10px; padding:14px 18px; }
   .funn ul{ margin:0 0 0 18px; font-size:13px; line-height:1.75; }
-  .delt{ display:flex; align-items:center; gap:10px; margin-top:12px; font-size:12.5px; max-width:420px; }
-  .delt .dl{ width:58px; } .delt .dt{ flex:1; display:flex; height:12px; border-radius:6px; overflow:hidden; background:#F4F3FB; }
-  .delt .dt>span{ display:block; height:100%; }
-  .two.halv{ break-inside:avoid; page-break-inside:avoid; }
+  .ms{ font-size:13px; line-height:1.75; }
+  .kommentar{ border:1px solid var(--rule); border-radius:12px; padding:14px 18px; background:#FAFAFE; }
+  .nyttark{ break-before:page; page-break-before:always; }
+  .nyttark>.sec:first-child{ margin-top:0; }
   /* Medlemsrapporten (ikke intern) skal helst få plass på ett ark: tettere
      rader, mindre luft mellom seksjonene og en lavere topp. */
   body.kompakt header{ padding-bottom:12px; } body.kompakt .logo{ width:56px; height:56px; }
@@ -1515,8 +1513,10 @@ function buildRapportHTML(d, valgte, tittel){
   body.kompakt .kpi{ padding:8px 14px; } body.kompakt .kv{ font-size:20px; }
   body.kompakt .kpis{ margin-top:-4px; }
   body.kompakt .note{ margin-top:6px; } body.kompakt footer{ margin-top:18px; }
+  /* I medlemsrapporten deles en seksjon aldri over to ark. (Trenerrapporten
+     lar lange tabeller dele seg — ellers ble det nesten tomme ark.) */
+  body.kompakt .sec{ break-inside:avoid; page-break-inside:avoid; }
   .fri{ font-size:13px; line-height:1.7; white-space:pre-wrap; }
-  .hilsen{ font-style:italic; }
   .inn{ font-size:12px; line-height:1.55; margin-top:3px; white-space:pre-wrap; }
   .tg{ display:inline-block; font-size:10.5px; font-weight:600; color:var(--accent-ink); background:#F4F3FB; border-radius:6px; padding:1px 7px; margin:0 4px 2px 0; }
   .brow{ display:flex; align-items:center; gap:10px; margin:7px 0; font-size:12.5px; }
