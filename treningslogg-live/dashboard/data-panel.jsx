@@ -19,6 +19,9 @@ const DP_KILDER = [
     fil:'Spond-eksport (.xlsx / .csv)', teller:m=>m.rosterCount && m.rosterCount+' medl.' },
   { key:'oppmote', navn:'Oppmøte',      meta:'attendanceImportedAt',
     fil:'Spond ukesoppmøte (.xlsx)', teller:()=>'' },
+  // Eldre perioder (før oppmøtet lå i Sheets) — til historikken pr. medlem.
+  { key:'historikk', navn:'Oppmøtehistorikk', meta:'attHistorikkImportedAt', skriveStyre:true,
+    fil:'Spond-rutenett for eldre perioder (.xlsx)', teller:m=>m.attHistorikkRader && fmtN(Number(m.attHistorikkRader))+' rader' },
   { key:'okonomi', navn:'Økonomi',      meta:'okonomiImportedAt', styre:true,
     fil:'Spond betalinger (.xlsx)', teller:m=>m.okonomiMonths && m.okonomiMonths+' mnd' },
   { key:'vipps',   navn:'Vipps-utsalg', meta:'vippsImportedAt', styre:true,
@@ -110,6 +113,7 @@ function ImportOversikt({ meta, isStyre }){
       </div>
       {apen==='roster'  && <ImportModal onClose={()=>setApen(null)}/>}
       {apen==='oppmote' && <AttendanceImportModal onClose={()=>setApen(null)}/>}
+      {apen==='historikk' && <HistorikkOppmoteModal onClose={()=>setApen(null)}/>}
       {apen==='rydd'    && <CleanupModal onClose={()=>setApen(null)} onDone={()=>{}}/>}
       {apen==='okonomi' && <OkonomiImportModal onClose={()=>setApen(null)}/>}
       {apen==='vipps'   && <VippsImportModal onClose={()=>setApen(null)} onSaved={()=>{}}/>}

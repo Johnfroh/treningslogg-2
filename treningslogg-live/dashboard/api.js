@@ -166,6 +166,9 @@ window.DASH_API = (function () {
     },
     fetchHistorikk() { return get('dashHistorikk'); },
     saveHistorikk(historikk) { return post({ action: 'dashHistorikkLagre', historikk }); },
+    // Oppmøtehistorikk fra Spond-rutenett: rader [{ navn, dato, tid, tittel }].
+    // provekjoring = true regner ut uten å skrive.
+    importAttHistorikk(rader, provekjoring) { return post({ action: 'dashAttHistorikkImport', rader, provekjoring: provekjoring === true }); },
     // Register + meta fra Sheets. Medlemmer alltid maskert. (Økonomi hentes
     // separat via fetchOkonomi, bak styre-skjerming.)
     fetchDash() {

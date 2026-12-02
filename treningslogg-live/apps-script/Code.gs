@@ -142,7 +142,9 @@ const DASH_DEPARTED_COLS = ['id','navn','kategori','innmeldingsdato','sluttet','
 const DASH_KATEGORI_BYTTE_COLS = ['id','navn','fra','til','medlemstype','dato','updatedAt'];
 const DASH_HISTORIKK_COLS = ['del','json','oppdatert'];
 // dash_att_historikk: én rad pr. person pr. økt fra gamle Spond-eksporter.
-const DASH_ATT_HIST_COLS = ['memberId','memberName','date','time','title'];
+// importId: hvilken historikk-import raden kom fra (tom for de første,
+// innlimte radene) — så siste import kan angres (_angreSisteHistorikkImport).
+const DASH_ATT_HIST_COLS = ['memberId','memberName','date','time','title','importId'];
 // dash_settings: nøkkel/verdi for driftsterskler + hvem som endret sist.
 const DASH_SETTINGS_COLS = ['key','value','oppdatert','av'];
 // dash_snapshots: én rad pr. ISO-uke. Kun aggregater — ingen navn, ingen
@@ -239,6 +241,7 @@ function handle(e, method) {
       case 'dashEventsList':    return json({ ok: true, data: dashEventsList() });
       case 'dashEventAdd':      return json({ ok: true, data: dashEventAdd(body.event) });
       case 'dashTrainerSave':   return json({ ok: true, data: dashTrainerSave(body.trenere) });
+      case 'dashAttHistorikkImport': return json({ ok: true, data: dashAttHistorikkImport(body.rader, body.provekjoring === true) });
       case 'dashHistorikkLagre': return json({ ok: true, data: dashHistorikkLagre(body.historikk) });
       case 'dashEventDelete':   return json({ ok: true, data: dashEventDelete(body.id) });
       case 'dashFollowupList':  return json({ ok: true, data: dashFollowupList() });
@@ -679,6 +682,95 @@ function dashAttHistorikk_(foer, idx) {
     sett[k] = true;
     return true;
   });
+}
+
+// ─── Import av oppmøtehistorikk (Spond-rutenett for eldre perioder) ─────
+// Legger rader i dash_att_historikk — ikke i økter/oppmøte. Grunnen: første
+// dato med oppmøte i Sheets er grensen for når historikken slutter å telle
+// (dashAttFoerste_). Gamle økter importert som vanlig oppmøte ville flyttet
+// grensen bakover, og voksenhistorikken etter den ville falt ut.
+// Bare rader FØR grensen tas med (etter den ligger alt allerede i Sheets).
+// Samme person + dato + økt telles aldri to ganger: lik tittel (eller en av
+// dem uten tittel) og likt klokkeslett (eller ett av dem uten) = finnes fra før.
+// provekjoring: regn ut og returner, men skriv ingenting.
+function dashAttHistorikkImport(rader, provekjoring) {
+  if (!Array.isArray(rader) || !rader.length) throw new Error('ingen rader å importere');
+  const sessions = readSheet(SHEET_NAMES.sessions, SESSION_COLS, parseSessionRow);
+  const sById = {};
+  sessions.forEach(s => { sById[s.id] = s; });
+  const grense = dashAttFoerste_(readAttendance(), sById);
+  const idag = ymd(new Date());
+  const idx = dashMemberIndex();
+  const normT = t => String(t || '').toLowerCase().replace(/\*+\s*$/, '').replace(/\s+/g, ' ').trim();
+  const normN = n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const person = (id, navn) => id ? 'id:' + id : 'n:' + normN(navn);
+  const sh = sheet(SHEET_NAMES.dashAttHistorikk);
+  const sist = sh.getLastRow();
+  const eks = sist >= 2 ? sh.getRange(2, 1, sist - 1, 5).getValues() : [];
+  const finnes = {};   // person|dato → [{ t, tid }]
+  eks.forEach(r => {
+    const d = ymd(r[2]);
+    if (!d) return;
+    const id = String(r[0] || '').trim() || dashResolveMemberId(r[1], idx) || '';
+    const k = person(id, r[1]) + '|' + d;
+    (finnes[k] || (finnes[k] = [])).push({ t: normT(r[4]), tid: r[3] ? hm(r[3]) : '' });
+  });
+  const erDobbel = (liste, t, tid) => (liste || []).some(e =>
+    (e.t === t || !e.t || !t) && (e.tid === tid || !e.tid || !tid));
+
+  const importId = 'h' + Date.now().toString(36);
+  const nye = [];
+  const perAar = {};
+  const umatchet = {};
+  let finnesFraFor = 0, etterGrense = 0, framtid = 0, ugyldig = 0;
+  rader.forEach(r => {
+    const navn = String((r && r.navn) || '').trim().slice(0, 120);
+    const d = ymd(r && r.dato);
+    if (!navn || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { ugyldig++; return; }
+    if (d > idag) { framtid++; return; }
+    if (grense && d >= grense) { etterGrense++; return; }
+    const tid = /^\d{1,2}:\d{2}$/.test(String(r.tid || '')) ? hm(String(r.tid)) : '';
+    const tittel = String(r.tittel || '').trim().slice(0, 120);
+    const id = dashResolveMemberId(navn, idx) || '';
+    if (!id) umatchet[navn] = (umatchet[navn] || 0) + 1;
+    const k = person(id, navn) + '|' + d;
+    if (erDobbel(finnes[k], normT(tittel), tid)) { finnesFraFor++; return; }
+    (finnes[k] || (finnes[k] = [])).push({ t: normT(tittel), tid: tid });   // også dubletter i fila
+    nye.push([id, navn, d, tid, tittel, importId]);
+    perAar[d.slice(0, 4)] = (perAar[d.slice(0, 4)] || 0) + 1;
+  });
+
+  if (!provekjoring && nye.length) {
+    // Eldre ark har fem kolonner — legg til importId-overskriften.
+    sh.getRange(1, 1, 1, DASH_ATT_HIST_COLS.length).setValues([DASH_ATT_HIST_COLS]);
+    const start = Math.max(sh.getLastRow(), 1) + 1;
+    sh.getRange(start, 1, nye.length, DASH_ATT_HIST_COLS.length).setValues(nye);
+    dashSetMeta({ attHistorikkImportedAt: new Date().toISOString(), attHistorikkSisteImport: importId,
+      attHistorikkRader: eks.length + nye.length });
+  }
+  const umatchetNavn = Object.keys(umatchet).sort((a, b) => umatchet[b] - umatchet[a]);
+  return { provekjoring: !!provekjoring, grense: grense, nye: nye.length, finnes: finnesFraFor,
+    etterGrense: etterGrense, framtid: framtid, ugyldig: ugyldig, perAar: perAar,
+    umatchet: umatchetNavn.length, umatchetNavn: umatchetNavn.slice(0, 15), importId: provekjoring ? '' : importId };
+}
+
+// Kjør fra editoren for å angre SISTE historikk-import: radene med den
+// importens importId fjernes. Rader fra tidligere importer og de første,
+// innlimte radene røres ikke.
+function _angreSisteHistorikkImport() {
+  const id = dashGetMeta().attHistorikkSisteImport;
+  if (!id) throw new Error('Fant ingen historikk-import å angre.');
+  const sh = sheet(SHEET_NAMES.dashAttHistorikk);
+  const sist = sh.getLastRow();
+  if (sist < 2) throw new Error('Historikkarket er tomt.');
+  const alle = sh.getRange(2, 1, sist - 1, DASH_ATT_HIST_COLS.length).getValues();
+  const behold = alle.filter(r => String(r[5] || '') !== id);
+  sh.getRange(2, 1, sist - 1, DASH_ATT_HIST_COLS.length).clearContent();
+  if (behold.length) sh.getRange(2, 1, behold.length, DASH_ATT_HIST_COLS.length).setValues(behold);
+  dashSetMeta({ attHistorikkSisteImport: '', attHistorikkRader: behold.length,
+    attHistorikkAngret: id + ' · ' + new Date().toISOString() });
+  Logger.log('Fjernet ' + (alle.length - behold.length) + ' rader fra import ' + id + '.');
+  return alle.length - behold.length;
 }
 
 // Første dato med ordinært oppmøte (attendance koblet til en datert økt).
@@ -2457,6 +2549,7 @@ function sheet(name) {
               : name === SHEET_NAMES.dashMeta    ? DASH_META_COLS
               : name === SHEET_NAMES.dashDeparted ? DASH_DEPARTED_COLS
               : name === SHEET_NAMES.dashKategoriBytter ? DASH_KATEGORI_BYTTE_COLS
+              : name === SHEET_NAMES.dashAttHistorikk ? DASH_ATT_HIST_COLS
               : name === SHEET_NAMES.dashHistorikk ? DASH_HISTORIKK_COLS
               : name === SHEET_NAMES.dashMembersForrige ? DASH_MEMBER_COLS
               : name === SHEET_NAMES.dashGradingForrige ? DASH_GRADING_COLS
