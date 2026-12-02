@@ -1353,7 +1353,8 @@ function DesktopMonth({ sessions, planned, onOpenLog }) {
 function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, onDeletePlan, onClose }) {
   const init = initial || {};
   const trainerList = (trainers && trainers.length) ? trainers : TL_DATA.trainers;
-  const defaultTrainer = init.trainer || (trainerList[0] && trainerList[0].id) || '';
+  const forsteAktive = trainerList.find(t => t.active !== false);
+  const defaultTrainer = init.trainer || (forsteAktive && forsteAktive.id) || '';
   const [date, setDate] = React.useState(init.date || TODAY_M);
   const [time, setTime] = React.useState(init.time || '18:00');
   const [group, setGroup] = React.useState(init.group || 'gi');
@@ -1514,7 +1515,8 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
             <DField label="trener">
               <select value={trainer} onChange={(e) => setTrainer(e.target.value)} style={{ ...DFieldStyle(), appearance: 'none' }}>
                 <option value="">(ingen)</option>
-                {trainerList.map(t => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
+                {/* Bare aktive (som i mobilappen) — men den som står på økta nå, beholdes. */}
+                {trainerList.filter(t => t.active !== false || t.id === trainer).map(t => <option key={t.id} value={t.id}>{t.name || t.id}</option>)}
               </select>
             </DField>
           </div>

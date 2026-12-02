@@ -2,7 +2,24 @@
    Uses window globals from belt-system.jsx and members-store.jsx. */
 const { useState: useStateP } = React;
 
+// Standardlista fra før trenerlista fantes i Sheets. Brukes for navn som
+// ennå ikke står i trainers-arket (se trenerOversikt).
 const INSTRUKTORER = ['Frank R. Dahl','John-Anders Frøhlich','Magnus Andersen','Andreas Høier'];
+// Felles trenerliste = trainers-arket + standardnavn som ikke står der ennå.
+// Et standardnavn er aktivt (vises i kalenderen) bare når arket er tomt —
+// det er slik kalenderen faller tilbake i dag — og graderer alltid.
+// graderere: standardrekkefølgen først (første er forvalgt), så resten alfabetisk.
+function trenerOversikt(trenere){
+  const ark = Array.isArray(trenere) ? trenere : [];
+  const norm = s => String(s || '').trim().toLowerCase();
+  const std = INSTRUKTORER.filter(n => !ark.some(t => norm(t.name) === norm(n)))
+    .map(n => ({ id:'', name:n, active: ark.length === 0, graderer:true, standard:true }));
+  const alle = ark.concat(std).sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  const g = alle.filter(t => t.graderer).map(t => t.name);
+  const rang = n => { const i = INSTRUKTORER.findIndex(x => norm(x) === norm(n)); return i < 0 ? 99 : i; };
+  return { alle, std, graderere: g.sort((a, b) => rang(a) - rang(b) || a.localeCompare(b, 'nb')) };
+}
+const ANNEN_GRADERER = '__annen__';
 // Lokal dato, ikke toISOString(): UTC-datoen er «i går» før kl. 01/02 norsk tid.
 const todayP = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 function fmtDate(iso){
@@ -19,7 +36,8 @@ function initials(n){ return n.split(/\s+/).slice(0,2).map(w=>w[0]||'').join('')
 
 /* ---------- Grading dialog (single + bulk, stripe + belt) ---------- */
 function GradeDialog({ targets, single, member, initialMode='belte', onClose }){
-  const { actions } = useMembers();
+  const { actions, trenere } = useMembers();
+  const { graderere } = trenerOversikt(trenere);
   const isBulk = !single;
   const curBelt = single ? member.grading.current.belt : 'Hvit';
   const curStripes = single ? member.grading.current.stripes : 0;
@@ -28,7 +46,10 @@ function GradeDialog({ targets, single, member, initialMode='belte', onClose }){
   const [belt, setBelt] = useStateP(single ? curBelt : 'Blå');
   const [stripes, setStripes] = useStateP(0);
   const [date, setDate] = useStateP(todayP());
-  const [by, setBy] = useStateP(INSTRUKTORER[0]);
+  // «Annen …» = navn skrives inn (gjesteinstruktør på seminar o.l.).
+  const [byValg, setByValg] = useStateP(graderere[0] || ANNEN_GRADERER);
+  const [annen, setAnnen] = useStateP('');
+  const by = byValg === ANNEN_GRADERER ? annen.trim() : byValg;
   const [note, setNote] = useStateP('');
 
   const canStripe = single ? curStripes < window.maxStripes : true;
@@ -95,11 +116,19 @@ function GradeDialog({ targets, single, member, initialMode='belte', onClose }){
           </label>
           <label className="fld">
             <span>Gradert av</span>
-            <select value={by} onChange={e=>setBy(e.target.value)}>
-              {INSTRUKTORER.map(n=> <option key={n} value={n}>{n}</option>)}
+            <select value={byValg} onChange={e=>setByValg(e.target.value)}>
+              {graderere.map(n=> <option key={n} value={n}>{n}</option>)}
+              <option value={ANNEN_GRADERER}>Annen …</option>
             </select>
           </label>
         </div>
+        {byValg===ANNEN_GRADERER && (
+          <label className="fld">
+            <span>Navn på den som graderte</span>
+            <input type="text" value={annen} maxLength={80} autoFocus placeholder="f.eks. gjesteinstruktør på seminar"
+              onChange={e=>setAnnen(e.target.value)}/>
+          </label>
+        )}
         <label className="fld">
           <span>Notat <em className="opt">(valgfritt)</em></span>
           <input type="text" placeholder="f.eks. graderingsdag vår 2026" value={note} onChange={e=>setNote(e.target.value)}/>
@@ -107,7 +136,7 @@ function GradeDialog({ targets, single, member, initialMode='belte', onClose }){
 
         <div className="modal-foot">
           <button className="btn ghost" onClick={onClose}>Avbryt</button>
-          <button className="btn primary" onClick={apply}>
+          <button className="btn primary" onClick={apply} disabled={!by} title={!by ? 'Skriv inn hvem som graderte' : ''}>
             {mode==='stripe' ? (isBulk?`Gi stripe til ${targets.length}`:'Registrer stripe') : (isBulk?`Sett belte for ${targets.length}`:'Registrer belte')}
           </button>
         </div>
@@ -344,4 +373,4 @@ function MemberProfile({ member, onClose }){
   );
 }
 
-Object.assign(window, { GradeDialog, MemberProfile, Timeline, Stepper, fmtDate, tenure, initials, INSTRUKTORER });
+Object.assign(window, { GradeDialog, MemberProfile, Timeline, Stepper, fmtDate, tenure, initials, INSTRUKTORER, trenerOversikt });

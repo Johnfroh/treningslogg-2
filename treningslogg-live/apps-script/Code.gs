@@ -81,7 +81,10 @@ const SHEET_NAMES = {
 
 const SESSION_COLS = ['id','date','time','group','trainer','title','content','tags','attendance','createdAt','updatedAt'];
 const PLANNED_COLS = ['id','date','time','group','trainer','title'];
-const TRAINER_COLS = ['id','name','active'];
+// trainers: felles trenerliste. 'active' = vises når økter logges (kalender,
+// trener-appen). 'graderer' = kan stå som «gradert av» i dashboardet. Kolonnen
+// kom til senere: tom = ikke graderer (overskriften legges til ved første lagring).
+const TRAINER_COLS = ['id','name','active','graderer'];
 const MEMBER_COLS  = ['name','aliases','active'];
 const ATTENDANCE_COLS = ['sessionId','memberName','importedAt','memberId'];
 // 'user'-kolonnen er tom i single-user-modus, klar for skalering når
@@ -222,6 +225,7 @@ function handle(e, method) {
       case 'dashSnapshotNow':   return json({ ok: true, data: dashSnapshotNow() });
       case 'dashEventsList':    return json({ ok: true, data: dashEventsList() });
       case 'dashEventAdd':      return json({ ok: true, data: dashEventAdd(body.event) });
+      case 'dashTrainerSave':   return json({ ok: true, data: dashTrainerSave(body.trenere) });
       case 'dashEventDelete':   return json({ ok: true, data: dashEventDelete(body.id) });
       case 'dashFollowupList':  return json({ ok: true, data: dashFollowupList() });
       case 'dashImportUtmeldinger': return json({ ok: true, data: dashImportUtmeldinger(body.personer) });
@@ -308,8 +312,16 @@ function parseTrainerRow(o) {
   return {
     id: String(o.id || o.name).toLowerCase(),
     name: String(o.name || o.id),
+    // Uendret tolkning (trener-appen leser dette). Panelet skriver ekte true/false.
     active: o.active === '' || o.active == null ? true : Boolean(o.active),
+    graderer: dashSann_(o.graderer),
   };
+}
+// Avkrysningsboks i Sheets gir true/false; skrevet for hånd kan det stå
+// «TRUE», «ja» eller «x».
+function dashSann_(v) {
+  if (v === true) return true;
+  return /^(true|ja|x|1)$/i.test(String(v == null ? '' : v).trim());
 }
 
 function parseMemberRow(o) {
@@ -596,7 +608,8 @@ function _setupAttendanceMemberId() {
 
 function dashList() {
   return { members: dashReadMembers().map(dashMaskMember_), meta: dashGetMeta(), live: dashLiveOppmote(),
-    departed: dashDepartedStats(), kategoriBytter: dashKategoriBytter_() };
+    departed: dashDepartedStats(), kategoriBytter: dashKategoriBytter_(),
+    trenere: readSheet(SHEET_NAMES.trainers, TRAINER_COLS, parseTrainerRow) };
 }
 
 // ─── Personvern: maskering av mindreårige ──────────────────────────
@@ -2248,6 +2261,31 @@ function dashEventAdd(ev) {
 }
 
 function dashEventDelete(id) { return deleteRow(SHEET_NAMES.dashEvents, id); }
+
+// ─── Trenere (felles liste) ───────────────────────────────────────
+// Legger til eller oppdaterer trenere i trainers-arket. Treff på id eller
+// navn (uten hensyn til store/små bokstaver); eksisterende id beholdes.
+// Ingen sletting: den som ikke lenger trener, slås av — navnet står
+// fortsatt i gamle økter og graderinger. Returnerer hele lista.
+function dashTrainerSave(trenere) {
+  if (!Array.isArray(trenere) || !trenere.length) throw new Error('trenere mangler');
+  const sh = sheet(SHEET_NAMES.trainers);
+  // Eldre ark har bare id/name/active — legg til graderer-overskriften.
+  sh.getRange(1, 1, 1, TRAINER_COLS.length).setValues([TRAINER_COLS]);
+  const sist = sh.getLastRow();
+  const rader = sist >= 2 ? sh.getRange(2, 1, sist - 1, TRAINER_COLS.length).getValues() : [];
+  const norm = v => String(v == null ? '' : v).trim().toLowerCase();
+  trenere.forEach(t => {
+    const navn = String((t && t.name) || '').trim().slice(0, 80);
+    if (!navn) throw new Error('navn mangler');
+    const id = norm(t.id) || dashSlug(navn);
+    const i = rader.findIndex(r => norm(r[0]) === id || norm(r[1]) === norm(navn));
+    const rad = [i >= 0 && String(rader[i][0]).trim() ? rader[i][0] : id, navn, t.active !== false, t.graderer === true];
+    if (i >= 0) rader[i] = rad; else rader.push(rad);
+  });
+  if (rader.length) sh.getRange(2, 1, rader.length, TRAINER_COLS.length).setValues(rader);
+  return readSheet(SHEET_NAMES.trainers, TRAINER_COLS, parseTrainerRow);
+}
 
 // ─── Dashboard: oppfølging (dash_followup) ──────────────────────────
 // «Kontaktet / utsett / notat» på radene i «I dag». Arket er en logg: hver

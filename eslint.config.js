@@ -172,7 +172,7 @@ module.exports = [
         // register-profile.jsx
         GradeDialog: 'readonly', MemberProfile: 'readonly', Timeline: 'readonly',
         Stepper: 'readonly', fmtDate: 'readonly', tenure: 'readonly',
-        initials: 'readonly', INSTRUKTORER: 'readonly', todayP: 'readonly',
+        initials: 'readonly', INSTRUKTORER: 'readonly', trenerOversikt: 'readonly', todayP: 'readonly',
         // register-app.jsx
         Register: 'readonly',
         // calendar-app.jsx
@@ -180,7 +180,7 @@ module.exports = [
         // today-app.jsx
         Today: 'readonly', tdSkjulteIder: 'readonly', TD_BORTE_UKER: 'readonly',
         // settings-panels.jsx
-        TerskelSkjema: 'readonly', SnapshotPanel: 'readonly', HendelsePanel: 'readonly',
+        TerskelSkjema: 'readonly', SnapshotPanel: 'readonly', HendelsePanel: 'readonly', TrenerPanel: 'readonly',
         TERSKEL_FELT: 'readonly', tersklerFra: 'readonly',
         // trends-app.jsx
         Trender: 'readonly', periodeRange: 'readonly', sammenlignRange: 'readonly',

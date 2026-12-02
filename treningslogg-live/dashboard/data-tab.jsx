@@ -33,6 +33,11 @@ function DataFane({ kpis, charts, live, meta, isStyre, terskler, brukerStandard,
             <TerskelSkjema isStyre={isStyre} settings={terskler} brukerStandard={brukerStandard} />
           </Tile>
 
+          <div className="section-h">Trenere<span className="meta">hvem som fører økter og graderer</span></div>
+          <Tile title="Trenere" corner={isStyre ? 'styre kan endre' : 'kun lesing'}>
+            <TrenerPanel isStyre={isStyre} />
+          </Tile>
+
           <div className="section-h">Ukentlig snapshot<span className="meta">historikk som ellers går tapt</span></div>
           <Tile title="Snapshots" corner="mandag kl. 06">
             <SnapshotPanel isStyre={isStyre} />

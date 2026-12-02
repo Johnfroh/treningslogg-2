@@ -81,6 +81,8 @@ function MembersProvider({ children }) {
   const [departed, setDeparted] = React.useState(null);
   // Bytte av medlemstype mellom importer (dash_kategori_bytter) — id, fra, til, dato.
   const [kategoriBytter, setKategoriBytter] = React.useState(null);
+  // Felles trenerliste (trainers-arket). null = eldre backend uten lista.
+  const [trenere, setTrenere] = React.useState(null);
   const [access, setAccess] = React.useState({ email: null, isStyre: false, configured: false });
   // Driftsterskler fra dash_settings. null = ikke lastet ennå / Sheets svarte
   // ikke — da brukes DASH_API.SETTING_DEFAULTS og dashboardet sier fra.
@@ -120,6 +122,7 @@ function MembersProvider({ children }) {
         setLive(dash.live || null);
         setDeparted(dash.departed || null);
         setKategoriBytter(dash.kategoriBytter || null);
+        setTrenere(dash.trenere || null);
         setOkonomi({ months, keys: Object.keys(months).sort() });
         setSettings(innst);
         setEvents(hendelser || []);
@@ -313,6 +316,17 @@ function MembersProvider({ children }) {
     },
     snapshotNow() { return krevApi('snapshotNow').then(() => DASH_API.snapshotNow()); },
     fetchSnapshots() { return krevApi('fetchSnapshots').then(() => DASH_API.fetchSnapshots()); },
+    // Legg til / endre én trener. Standardnavnene som ennå ikke står i arket
+    // (INSTRUKTORER) lagres samtidig med sin nåværende virkning — ellers ville
+    // de forsvunnet fra kalenderen og graderingen idet lista fikk sin første rad.
+    lagreTrener(endret) {
+      const { std } = trenerOversikt(trenere);
+      const samme = t => String(t.name).trim().toLowerCase() === String(endret.name).trim().toLowerCase();
+      const liste = [endret].concat(std.filter(t => !samme(t)))
+        .map(t => ({ id: t.id || '', name: t.name, active: t.active !== false, graderer: t.graderer === true }));
+      return krevApi('saveTrainers').then(() => DASH_API.saveTrainers(liste))
+        .then(l => { setTrenere(l); return l; });
+    },
     addEvent(ev) {
       return krevApi('addEvent').then(() => DASH_API.addEvent(ev)).then(rad => {
         setEvents(list => [...(list || []), rad].sort((a, b) => String(a.dato).localeCompare(String(b.dato))));
@@ -352,7 +366,7 @@ function MembersProvider({ children }) {
     importedCount() { return (okonomi && okonomi.keys) ? okonomi.keys.length : 0; },
   };
 
-  return React.createElement(MembersCtx.Provider, { value: { members, byId, actions, okonomi, okonomiActions, meta, live, departed, kategoriBytter, access, loading, loadError,
+  return React.createElement(MembersCtx.Provider, { value: { members, byId, actions, okonomi, okonomiActions, meta, live, departed, kategoriBytter, trenere, access, loading, loadError,
       settings, events, followup } }, children);
 }
 

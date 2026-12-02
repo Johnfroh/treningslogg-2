@@ -1780,7 +1780,8 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
   // Pre-fill from planned/initial
   const init = initial || {};
   const trainerList = (trainers && trainers.length) ? trainers : TL_DATA.trainers;
-  const defaultTrainer = init.trainer || (trainerList[0] && trainerList[0].id) || '';
+  const forsteAktive = trainerList.find(t => t.active !== false);
+  const defaultTrainer = init.trainer || (forsteAktive && forsteAktive.id) || '';
   const [date, setDate] = React.useState(init.date || TODAY_M);
   const [time, setTime] = React.useState(init.time || '18:00');
   const [group, setGroup] = React.useState(init.group || 'gi');
