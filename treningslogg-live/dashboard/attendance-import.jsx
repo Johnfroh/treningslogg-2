@@ -20,7 +20,7 @@ function _attLooksLikeTraining(raw){
   // «møte» fanger foreldremøte/infomøte/styremøte, «avslutning» juleavslutning,
   // «konk» internkonk/konkurranse.
   const skip = ['dugnad','krafttak','gulvtrekk','veggmatter','møte','gradering',
-    'leir','sommerleir','klubbcamp','klubbsamling','konk','turnering','stevne','cup','avslutning','sosial'];
+    'leir','sommerleir','klubbcamp','klubbsamling','konk','turnering','stevne','cup','avslutning','sosial','league'];
   // «Konkurransetrening», «Ekstratrening», «Bonustrening» er trening —
   // med mindre det er en avslutning eller et møte.
   if (s.includes('trening') && !/avslutning|møte/.test(s)) return true;
@@ -189,8 +189,8 @@ function AttendanceImportModal({ onClose }){
 /* Oppmøtehistorikk: samme Spond-rutenett, men for eldre perioder. Radene går
    til dash_att_historikk (per medlem), ikke til økter/oppmøte — se
    dashAttHistorikkImport i Code.gs for hvorfor. Først en prøvekjøring som
-   viser hva som er nytt, så lagring. Bare før grensen der oppmøtet i Sheets
-   begynner; samme oppmøte telles aldri to ganger. */
+   viser hva som er nytt, så lagring. Det kalenderen allerede har samme dag,
+   hoppes over; samme oppmøte telles aldri to ganger. */
 function HistorikkOppmoteModal({ onClose }){
   const [busy, setBusy] = useAi(false);
   const [err, setErr] = useAi('');
@@ -268,7 +268,7 @@ function HistorikkOppmoteModal({ onClose }){
             <div className="import-howto">
               <div className="kv-h">Slik fungerer det</div>
               <ul>
-                <li>Brukes for perioder <strong>før</strong> oppmøtet begynte å ligge i Sheets — for eksempel juniorene høsten 2025.</li>
+                <li>Brukes for perioder der oppmøtet mangler i kalenderen — for eksempel juniorene høsten 2025.</li>
                 <li>Oppmøtet legges i historikken per medlem: økter siden gradering, stripelista, milepæler og medlemsprofilen.</li>
                 <li>Du ser hva som er nytt før noe lagres. Samme oppmøte telles aldri to ganger.</li>
                 <li>Spond tar bare med <strong>dagens medlemmer</strong> i rutenettet — de som har sluttet, kan ikke hentes inn.</li>
@@ -285,13 +285,13 @@ function HistorikkOppmoteModal({ onClose }){
               <div className="import-stats">
                 <div className="ist green"><div className="n">{fmtN(prove.nye)}</div><div className="l">Nye oppmøter</div></div>
                 <div className="ist blue"><div className="n">{fmtN(prove.finnes)}</div><div className="l">Finnes fra før</div></div>
-                <div className="ist coral"><div className="n">{fmtN(prove.etterGrense)}</div><div className="l">Ligger allerede i Sheets</div></div>
+                <div className="ist coral"><div className="n">{fmtN(prove.iKalenderen != null ? prove.iKalenderen : prove.etterGrense)}</div><div className="l">Finnes i kalenderen</div></div>
               </div>
             )}
             {prove && (
               <div className="dim" style={{fontSize:12, lineHeight:1.7, margin:'10px 0'}}>
                 {prove.nye>0 && <>Nye pr. år: {aar(prove)}.<br/></>}
-                {prove.grense && <>Oppmøte fra {prove.grense} ligger allerede i Sheets og hoppes over.<br/></>}
+                «Finnes i kalenderen»: medlemmet har allerede like mange oppmøter i kalenderen den dagen — de hoppes over, så ingenting telles dobbelt.<br/>
                 {prove.umatchet>0 && <>{prove.umatchet} {prove.umatchet===1?'navn':'navn'} er ikke koblet til registeret (lagres, og telles når navnet kobles): {prove.umatchetNavn.join(', ')}{prove.umatchet>prove.umatchetNavn.length?' …':''}.<br/></>}
                 Fila har bare med dagens medlemmer — oppmøtet til dem som har sluttet, finnes ikke i den.
               </div>
