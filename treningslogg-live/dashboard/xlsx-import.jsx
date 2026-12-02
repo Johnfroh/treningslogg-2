@@ -87,8 +87,52 @@ async function parseXlsxRaw(buf){
   function parseRow(r){const cells=[...r.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)];const out={num:{}};for(const c of cells){const idx=colIdx(c[1]);const isStr=/t="s"/.test(c[2]);const body=c[3];const v=body===undefined?undefined:(body.match(/<v>(.*?)<\/v>/s)||[])[1];if(v===undefined){out[idx]='';continue;}if(isStr){out[idx]=strings[parseInt(v)];}else{out[idx]=v;out.num[idx]=parseFloat(v);}}return out;}
   return rows.map(parseRow);
 }
+// Kolonnene finnes etter NAVN i overskriftsraden. Spond har endret
+// rekkefølgen i eksporten (Betalingskontakt kom til, Land og Beltefarge
+// havnet bakerst); med faste posisjoner ble fødselsdato, kjønn, adresse og
+// postnummer lest fra feil kolonner — og uten fødselsdato ingen alder, så
+// barn utenfor Junior-typene ble ikke lenger maskert.
+// Mangler overskriftene, brukes den gamle posisjonslogikken under.
+const XLSX_KOLONNER = {
+  fornavn:['Medlem fornavn','Fornavn'], etternavn:['Medlem etternavn','Etternavn'], type:['Medlemstype'],
+  epost:['Medlems-e-post','E-post','Epost'], mobil:['Medlem mobil','Mobil','Telefon'], kjonn:['Kjønn'],
+  innm:['Innmeldingsdato','Innmeldt'], fdato:['Fødselsdato'], adresse:['Adresse'],
+  postnr:['Postnummer','Postnr'], poststed:['Poststed'],
+};
+// Felt som skal finnes i en medlemsfil. Mangler ett, sier importvinduet fra.
+const XLSX_VIKTIGE = { fdato:'Fødselsdato', kjonn:'Kjønn', innm:'Innmeldingsdato', postnr:'Postnummer' };
+function parseXlsxEtterNavn(parsed){
+  const head=parsed[0]||{};
+  const titler=Object.keys(head).filter(k=>/^\d+$/.test(k)).map(k=>[+k, String(head[k]||'').trim().toLowerCase()]);
+  const finn=navn=>{ for(const n of navn){ const t=titler.find(([,h])=>h===n.toLowerCase()); if(t) return t[0]; } return -1; };
+  const c={}; Object.keys(XLSX_KOLONNER).forEach(k=>{ c[k]=finn(XLSX_KOLONNER[k]); });
+  if(c.fornavn<0 && c.etternavn<0) return null;
+  const foresatt=[1,2,3].map(n=>({ fn:finn([`Foresatt ${n} fornavn`]), en:finn([`Foresatt ${n} etternavn`]),
+    ep:finn([`Foresatt ${n} e-post`]), tel:finn([`Foresatt ${n} telefonnummer`]) })).filter(f=>f.fn>=0);
+  const members=[];
+  for(let i=1;i<parsed.length;i++){
+    const o2=parsed[i];
+    const tekst=k=> c[k]>=0 ? String(o2[c[k]]==null?'':o2[c[k]]).trim() : '';
+    const dato=k=> c[k]<0 ? null : (o2.num[c[k]]!=null ? serialToISOimp(o2.num[c[k]]) : parseDateLoose(tekst(k)));
+    const fornavn=tekst('fornavn'), etternavn=tekst('etternavn');
+    if(!fornavn&&!etternavn) continue;
+    // Postnummer lagret som tall mister ledende null (0150 → 150).
+    const postnr=/^\d{1,3}$/.test(tekst('postnr')) ? tekst('postnr').padStart(4,'0') : tekst('postnr');
+    const guardians=foresatt.map(f=>({ navn:[o2[f.fn],o2[f.en]].filter(Boolean).join(' ').trim(), epost:f.ep>=0?(o2[f.ep]||''):'', tel:f.tel>=0?(o2[f.tel]||''):'' }))
+      .filter(g=>g.navn);
+    members.push(buildMember({ fornavn, etternavn, type:tekst('type'), epost:tekst('epost'), mobil:tekst('mobil'),
+      kjonn:tekst('kjonn')||'Ukjent', innm:dato('innm'), fdato:dato('fdato'), adresse:tekst('adresse'), postnr,
+      poststed:tekst('poststed'), foresatte:guardians }));
+  }
+  const mangler=Object.keys(XLSX_VIKTIGE).filter(k=>c[k]<0).map(k=>XLSX_VIKTIGE[k]);
+  return { members, format:'Spond Excel', mangler };
+}
+
 async function parseXlsx(buf){
   const parsed=await parseXlsxRaw(buf);
+  const etterNavn=parseXlsxEtterNavn(parsed);
+  if(etterNavn) return etterNavn;
+  // Reserve: eldre fil uten gjenkjennelige overskrifter — faste posisjoner.
   const members=[];
   for(let i=1;i<parsed.length;i++){
     const o2=parsed[i];
@@ -101,7 +145,8 @@ async function parseXlsx(buf){
     members.push(buildMember({ fornavn,etternavn,type:o2[0]||'',epost:o2[5]||'',mobil:o2[6]||'',kjonn:o2[25]||'Ukjent',
       innm:serialToISOimp(innmSerial), fdato:serialToISOimp(fSerial), adresse:o2[26]||'',postnr:o2[27]||'',poststed:o2[28]||'', foresatte:guardians }));
   }
-  return { members, format:'Spond Excel' };
+  return { members, format:'Spond Excel (kolonner etter posisjon)',
+    mangler:['kolonneoverskrifter — sjekk fødselsdato, kjønn og postnummer etter import'] };
 }
 
 /* ---------- CSV ---------- */
@@ -146,7 +191,8 @@ function parseCsv(text){
       innm:parseDateLoose(g('innm')), fdato:parseDateLoose(g('fdato')), adresse:g('adresse'),postnr:g('postnr'),poststed:g('poststed'),
       belt: own? g('belt'):'', stripes: own? g('stripes'):0, beltSince: own? parseDateLoose(g('beltSince')):null }));
   }
-  return { members, format: own? 'Belte-CSV (denne appen)':'Spond CSV' };
+  const mangler=own? [] : Object.keys(XLSX_VIKTIGE).filter(k=>c[k]<0).map(k=>XLSX_VIKTIGE[k]);
+  return { members, format: own? 'Belte-CSV (denne appen)':'Spond CSV', mangler };
 }
 
 async function parseMemberFile(file){
