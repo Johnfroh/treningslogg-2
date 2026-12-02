@@ -2,7 +2,7 @@
    der brukeren styrer tiden: periode, sammenligning og gruppe.
 
    Ingen nye datakilder. Alt bygger på det som allerede finnes:
-     kpis.json          historisk ukesoppmøte (frosset grunnlag)
+     dash_historikk     historisk ukesoppmøte (frosset grunnlag, tidligere kpis.json)
      live.weekly        oppmøte pr. uke fra Sheets (logget + importert)
      live.sessionWeekly økter pr. uke
      live.gruppeWeekly  økter + oppmøte pr. gruppe pr. uke

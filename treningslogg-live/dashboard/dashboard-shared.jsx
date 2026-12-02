@@ -4,10 +4,22 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 // =============== DATA HOOK ===============
+// Historiske tall fra Sheets. Et kortvarig brudd skal ikke gi evig
+// «Laster…»: tre forsøk, så { _feil } som appen viser som en feilmelding.
 function useKpis() {
   const [kpis, setKpis] = useState(null);
   useEffect(() => {
-    DASH_API.fetchKpis().then(setKpis);
+    let forsok = 0, avbrutt = false;
+    const hent = () => DASH_API.fetchKpis()
+      .then(k => { if (!avbrutt) setKpis(k); })
+      .catch(e => {
+        if (avbrutt) return;
+        forsok++;
+        if (forsok < 3) setTimeout(hent, 2000 * forsok);
+        else setKpis({ _feil: (e && e.message) || 'ukjent feil' });
+      });
+    hent();
+    return () => { avbrutt = true; };
   }, []);
   return kpis;
 }

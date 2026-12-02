@@ -38,9 +38,9 @@ function DataFane({ kpis, charts, live, meta, isStyre, terskler, brukerStandard,
             <TrenerPanel isStyre={isStyre} />
           </Tile>
 
-          <div className="section-h">Historiske tall<span className="meta">flyttes fra repoet til Sheets</span></div>
-          <Tile title="Historiske tall" corner={isStyre ? 'styre kan flytte' : 'kun lesing'}>
-            <HistorikkPanel isStyre={isStyre} />
+          <div className="section-h">Historiske tall<span className="meta">oppmøte og medlemshistorikk før april 2026</span></div>
+          <Tile title="Historiske tall" corner="Sheets">
+            <HistorikkPanel />
           </Tile>
 
           <div className="section-h">Ukentlig snapshot<span className="meta">historikk som ellers går tapt</span></div>
