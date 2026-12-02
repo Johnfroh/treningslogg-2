@@ -1779,21 +1779,28 @@ function dashDepartedStats() {
   const iRegisteret = {};
   dashRows(SHEET_NAMES.dashMembers, DASH_MEMBER_COLS).forEach(r => { if (r.id) iRegisteret[String(r.id)] = true; });
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
-  // Siste avgang pr. person som teller (ikke nåværende, ikke gjeninnmeldt).
-  const teller = {};
+  // Siste avgang pr. person som teller (ikke nåværende, ikke gjeninnmeldt),
+  // med kategorien de hadde da. Et avsluttet introkurs der deltakeren ikke
+  // ble medlem, er ikke en avgang fra klubben — det telles for seg
+  // (introPerYear), så frafallet ikke blåses opp hver gang et kull er ferdig.
+  const teller = {}, katVed = {};
   rows.forEach(r => {
     const id = String(r.id);
     if (iRegisteret[id] || r.gjeninnmeldt) return;
     const d = r.sluttet ? ymd(r.sluttet) : '';
     const f = teller[id];
-    if (!f || (ISO.test(d) && (!ISO.test(f) || d > f))) teller[id] = d;
+    if (f === undefined || (ISO.test(d) && (!ISO.test(f) || d > f))) { teller[id] = d; katVed[id] = String(r.kategori || ''); }
   });
-  const perYear = {};
-  let fra = '';
+  const perYear = {}, introPerYear = {};
+  let fra = '', total = 0, introTotal = 0;
   Object.keys(teller).forEach(id => {
     const d = teller[id];
+    const intro = katVed[id] === 'Introkurs';
+    if (intro) introTotal++; else total++;
     if (!ISO.test(d)) return;           // Spond uten dato: teller i total, ikke pr. år
-    perYear[d.slice(0, 4)] = (perYear[d.slice(0, 4)] || 0) + 1;
+    const y = d.slice(0, 4);
+    if (intro) introPerYear[y] = (introPerYear[y] || 0) + 1;
+    else perYear[y] = (perYear[y] || 0) + 1;
     if (!fra || d < fra) fra = d;
   });
   let naavaerende = 0;
@@ -1816,8 +1823,8 @@ function dashDepartedStats() {
     };
   });
   liste.sort(function (a, b) { return String(b.sluttet).localeCompare(String(a.sluttet)); });
-  return { perYear: perYear, total: Object.keys(teller).length, holdtUtenfor: naavaerende, fra: fra,
-    spond: spond, rows: liste.slice(0, 3000) };
+  return { perYear: perYear, total: total, introPerYear: introPerYear, introTotal: introTotal,
+    holdtUtenfor: naavaerende, fra: fra, spond: spond, rows: liste.slice(0, 3000) };
 }
 
 // Legg til graderingshendelser (klienten har resolvert belte/striper pr. medlem).

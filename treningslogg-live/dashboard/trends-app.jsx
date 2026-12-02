@@ -510,12 +510,19 @@ function SemesterOverlay({ entries, naaKey }) {
 }
 
 /* ---------- Fanen ---------- */
-function Trender({ kpis, charts, live, members, events, snapshots, departed, q, onEndreQ }) {
+function Trender({ kpis, charts, live, members, events, snapshots, departed, kategoriBytter, q, onEndreQ }) {
   const gruppe = q.g || 'alle';
   // Periodene slutter på siste hele uke med oppmøtedata — se periodeRange.
   const sisteUke = useTrMemo(() => sisteHeleUke(live), [live]);
   const r = useTrMemo(() => periodeRange(q.p || '4u', sisteUke), [q.p, sisteUke]);
   const rc = useTrMemo(() => sammenlignRange(q.p || '4u', q.c || 'forrige', r), [q.p, q.c, r]);
+  // Sammenligningsperiode før oppmøtet lå i Sheets: Spond-eksportene den
+  // gang tok bare med dem som fortsatt var medlemmer (ingen juniorer eller
+  // som har sluttet), og uten gruppe/kategori. Ikke sammenlignbart.
+  const fullFra = sheetsFullstendigFra(kpis);
+  const rcUfullstendig = !!(rc && rc.fra && fullFra && rc.fra < fullFra);
+  const konv = useTrMemo(() => introKonvertering(kategoriBytter, (departed && departed.rows) || [], iso => iRange(iso, r)),
+    [kategoriBytter, departed, r]);
 
   const serie = useTrMemo(() => ukeserie(kpis, live, r, gruppe), [kpis, live, r, gruppe]);
   const serieC = useTrMemo(() => (rc ? ukeserie(kpis, live, rc, gruppe) : null), [kpis, live, rc, gruppe]);
@@ -656,6 +663,12 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, q, 
               {serieC && (serieC.length
                 ? <> · <span style={{color:'var(--muted)'}}>grå skygge: {fmtN(sumSerie(serieC))} i {rc.navn}</span></>
                 : <> · ingen tall for {rc.navn}</>)}
+              {serieC && rcUfullstendig && (
+                <div style={{marginTop:4}}>
+                  {rc.navn} er ikke sammenlignbar: før {fmtDate(fullFra)} kommer oppmøtet fra Spond-eksporter som bare tok med dem som fortsatt var
+                  medlemmer — juniorer og de som har sluttet mangler{gruppe !== 'alle' ? ', og eksportene hadde ingen gruppe' : ''}. Tallet er derfor for lavt.
+                </div>
+              )}
             </div>
           </>
         ) : <div className="dim" style={{ fontSize: 12 }}>Ingen oppmøte registrert i perioden for {gruppeNavn}.</div>}
@@ -665,6 +678,12 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, q, 
       <Tile title="Semester mot semester" corner="uke 1 → N">
         <SemesterOverlay entries={ukeserie(kpis, live, periodeRange('alt', sisteUke), gruppe)}
           naaKey={periodeRange('semester', sisteUke).semKey} />
+        {fullFra && (
+          <div className="dim" style={{ fontSize: 11.5, marginTop: 10, lineHeight: 1.6 }}>
+            Semestre før {fmtDate(fullFra)} bygger på Spond-eksporter som bare tok med dem som fortsatt var medlemmer da eksporten
+            ble tatt — juniorer og de som har sluttet mangler. De eldre kurvene ligger derfor for lavt.
+          </div>
+        )}
       </Tile>
 
       <div className="section-h" id="tr-gruppe" style={{ scrollMarginTop: 80 }}>Grupper
@@ -691,7 +710,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, q, 
       </Tile>
 
       <div className="section-h">Trend per medlemskategori<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ''}</span></div>
-      <TrendPerGruppe kat={katU} uker={uker} r={r} rc={rc} />
+      <TrendPerGruppe kat={katU} uker={uker} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra} />
 
       <div className="section-h" id="tr-topp" style={{ scrollMarginTop: 80 }}>Mest dedikerte
         <span className="meta">nåværende medlemmer · {r.navn} · {gruppeNavn}</span></div>
@@ -715,7 +734,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, q, 
 
       <div className="section-h" id="tr-funnel" style={{ scrollMarginTop: 80 }}>Konverteringsfunnel
         <span className="meta">innmeldt {r.navn} · hva har skjedd siden · gjelder hele klubben</span></div>
-      <Funnel na={introNa} forrige={introFor} r={r} rc={rc} />
+      <Funnel na={introNa} forrige={introFor} r={r} rc={rc} konv={konv} />
     </div>
   );
 }

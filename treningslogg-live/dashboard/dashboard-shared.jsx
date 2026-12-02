@@ -221,6 +221,32 @@ function innmeldinger(members, departed) {
   return Object.values(per);
 }
 
+// Introkurs → medlem for dem som AVSLUTTET introkurs i en periode. Én kilde
+// for rapporten, Trender og Medlemmer.
+//   videre      = bytte fra Introkurs til et medlemskap (dash_kategori_bytter,
+//                 lagret av medlemsimporten)
+//   ikkeVidere  = avgang som Introkurs, eller bytte til «Ikke aktiv»
+// Byttene spores fra første import med ny Code.gs (start). Avganger før den
+// datoen telles ikke — ellers ville andelen startet kunstig lavt.
+// null = eldre backend uten sporing. andel null = ingen sporing ennå, eller
+// ingen som avsluttet intro i perioden.
+// iPer(iso) → om datoen er i perioden.
+function introKonvertering(kategoriBytter, departedRows, iPer) {
+  if (!Array.isArray(kategoriBytter)) return null;
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const start = kategoriBytter.reduce((m, r) => (ISO.test(r.dato || '') && (!m || r.dato < m)) ? r.dato : m, '');
+  const iP = iso => ISO.test(iso || '') && iPer(iso);
+  const fraIntro = kategoriBytter.filter(r => r.fra === 'Introkurs' && r.til !== 'Introkurs' && iP(r.dato));
+  const ikkeAktiv = r => /ikke\s*aktiv/i.test(r.medlemstype || '');
+  const videre = fraIntro.filter(r => !ikkeAktiv(r)).length;
+  const ikkeVidere = start
+    ? (departedRows || []).filter(r => !r.naavaerende && r.kategori === 'Introkurs' && iP(r.sluttet) && r.sluttet >= start).length
+      + fraIntro.filter(ikkeAktiv).length
+    : 0;
+  const n = videre + ikkeVidere;
+  return { start, videre, ikkeVidere, andel: (start && n) ? videre / n : null };
+}
+
 // «Siste 4 uker mot forrige 4» pr. medlem — brukes av Fallende oppmøte
 // (I dag). Serien slutter på siste hele uke med oppmøtedata, så de fire
 // siste ukene er fire hele uker. `medlem` er det maskerte register-objektet,
@@ -676,6 +702,7 @@ window.DASH_GRUPPE_FARGE = DASH_GRUPPE_FARGE;
 window.SMAL_PX = SMAL_PX;
 window.useSmal = useSmal;
 window.okterSidenGradering = okterSidenGradering;
+window.introKonvertering = introKonvertering;
 Object.assign(window, { GRAD_TERSKEL_STANDARD, faarStriper, erBarnGradering, sisteBeltedato, graderingsKlar });
 window.SPARK_SOYLE_GRENSE = SPARK_SOYLE_GRENSE;
 window.HENDELSE_FARGE = HENDELSE_FARGE;

@@ -191,6 +191,17 @@ function histMaxWeek(kpis){
   ks.sort();
   return ks[ks.length - 1];
 }
+// Første uke der oppmøtet kommer fra Sheets — og dermed er fullstendig: alle
+// som deltok, også juniorer og de som senere har sluttet, og med gruppe og
+// kategori. Det historiske grunnlaget før det kommer fra Spond-eksporter som
+// bare tok med dem som var medlemmer da eksporten ble tatt (og uten gruppe),
+// så en periode før denne datoen er ikke sammenlignbar.
+function sheetsFullstendigFra(kpis){
+  const m = histMaxWeek(kpis);
+  if(!m) return '';
+  const d = new Date(m + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7);
+  return d.toISOString().slice(0, 10);
+}
 // Live check-ins ETTER det historiske grunnlaget (unngår dobbelttelling).
 function liveSince(kpis, live){
   if(!live || !live.weekly) return { total: 0, weekly: {} };
@@ -276,7 +287,14 @@ function mergeLiveKpis(kpis, members, departed){
   // innmeldinger pr. år regnes helt herfra — én pr. person. Uten dem løftes
   // det statiske tallet bare der vi vet det er for lavt.
   const innPerAar={};
-  innmeldinger(members, departed).forEach(m=>{ const y=m.innmeldingsdato.slice(0,4); innPerAar[y]=(innPerAar[y]||0)+1; });
+  // Introdeltakere som sluttet uten å bli medlem, er verken «nye» eller
+  // «sluttet» her (Code.gs holder dem utenfor avgang pr. år) — ellers ville
+  // hvert introkull blåst opp begge søylene og retention.
+  const iRegNa={}; (members||[]).forEach(m=>{ iRegNa[m.id]=true; });
+  innmeldinger(members, departed).forEach(m=>{
+    if(!iRegNa[m.id] && m.kategori==='Introkurs') return;
+    const y=m.innmeldingsdato.slice(0,4); innPerAar[y]=(innPerAar[y]||0)+1;
+  });
   const spond=!!(departed && departed.spond);
   const signups= spond ? innPerAar : {...(kpis.signupsPerYear||{})};
   if(!spond) Object.keys(innPerAar).forEach(y=>{ if(innPerAar[y] > (signups[y]||0)) signups[y]=innPerAar[y]; });
@@ -320,7 +338,7 @@ function App() {
   // avstemmingen bruker.
   const [umatchedeNavn, setUmatchedeNavn] = useState(null);
   const staticKpis = useKpis();
-  const { members, meta, access, okonomi, live, departed, settings, events, actions } = useMembers();
+  const { members, meta, access, okonomi, live, departed, settings, events, actions, kategoriBytter } = useMembers();
   // Tersklene kommer fra dash_settings. Svarer ikke Sheets (gammel backend,
   // manglende ark, nettfeil) faller vi tilbake på standardverdiene og sier
   // fra i topplinja — tallene i «I dag» skal aldri være et mysterium.
@@ -512,7 +530,7 @@ function App() {
           </div>
         </div>
         {effTab==='idag' && <Today members={members} live={live} thresholds={terskler} q={hashQ} onEndreQ={endreQ}/>}
-        {effTab==='trender' && <Trender kpis={kpis} charts={charts} live={live} members={members}
+        {effTab==='trender' && <Trender kpis={kpis} charts={charts} live={live} members={members} kategoriBytter={kategoriBytter}
           events={events} snapshots={snapshots} departed={departed}
           q={hashQ} onEndreQ={endreQ}/>}
         {effTab==='register' && <Register kpis={kpis} q={hashQ} onEndreQ={endreQ}/>}
@@ -956,7 +974,7 @@ const endringTekst = (rc) => (rc ? `${rc.navn}` : 'forrige 4 uker');
 // Trend pr. medlemskategori: små ukesserier for perioden og gruppen som er
 // valgt øverst i Trender. `kat` = { kategori: { mandag: n } }, eller null når
 // backend er for gammel til å kunne filtrere på gruppe.
-function TrendPerGruppe({ kat, uker, r, rc }){
+function TrendPerGruppe({ kat, uker, r, rc, rcUfullstendig, fullFra }){
   const groups = React.useMemo(()=>{
     if(!kat) return [];
     return Object.keys(kat).map(k=>{
@@ -979,14 +997,21 @@ function TrendPerGruppe({ kat, uker, r, rc }){
         return (
           <Tile key={g.kat} title={g.kat.toLowerCase()} corner={`${fmtN(g.total)} oppmøter`}>
             <div style={{display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:8, fontSize:12}}>
-              <span className="dim">{rc ? 'perioden' : 'siste 4 uker'}: <strong style={{color:'var(--ink)'}}>{g.na}</strong> · {endringTekst(rc)}: {g.for}</span>
-              <TrendDelta now={g.na} prev={g.for}/>
+              <span className="dim">{rc ? 'perioden' : 'siste 4 uker'}: <strong style={{color:'var(--ink)'}}>{g.na}</strong> · {rcUfullstendig
+                ? <>ingen data for {rc.navn}</>
+                : <>{endringTekst(rc)}: {g.for}</>}</span>
+              {!rcUfullstendig && <TrendDelta now={g.na} prev={g.for}/>}
             </div>
             <Spark data={g.series} height={64} color={c} fill={hexA(c, 0.12)}
               labelAccessor={(d,i)=>ukeEtikett(uker[i])}/>
           </Tile>
         );
       })}
+      {rcUfullstendig && (
+        <div className="dim" style={{fontSize:11.5, lineHeight:1.6, gridColumn:'1 / -1'}}>
+          Oppmøte pr. medlemskategori finnes fra {fmtDate(fullFra)}. Før det har vi bare Spond-eksporter uten kategori, så {rc.navn} kan ikke sammenlignes.
+        </div>
+      )}
     </div>
   );
 }
@@ -1288,6 +1313,7 @@ function KohortSeksjon({ kpis, charts, departed }) {
             : departed && departed.fra
             ? <>Fra {fmtDate(departed.fra)} registreres avgang automatisk: hver medlemsimport noterer hvem som er falt ut siden forrige gang. Årene før det kommer fra det historiske grunnlaget.</>
             : <>Avgang før i dag kommer fra det historiske grunnlaget. Fra nå av noterer hver medlemsimport hvem som er falt ut siden forrige import.</>}
+          {departed && departed.introTotal > 0 && <> Avsluttede introkurs der deltakeren ikke ble medlem, telles ikke som avgang ({departed.introTotal} i alt) — se konverteringen.</>}
         </div>
       </Tile>
     </>
@@ -1298,7 +1324,7 @@ function KohortSeksjon({ kpis, charts, departed }) {
 // «Nye medlemmer» og «Intro → fast» øverst (innmeldtStatus i trends-app.jsx).
 // Den gamle funnelen leste «fast medlem nå» fra det frosne grunnlaget, der
 // tallet var 0, og sto derfor som «Ikke beregnet» uansett hva som ble gjort.
-function Funnel({ na, forrige, r, rc }) {
+function Funnel({ na, forrige, r, rc, konv }) {
   const andel = t => (t && t.av >= INTRO_MIN_FOR_PROSENT ? t.fast / t.av : null);
   if (!na) return (
     <Tile title="Konvertering" corner={r.navn}>
@@ -1326,12 +1352,21 @@ function Funnel({ na, forrige, r, rc }) {
           </div>
         ))}
       </div>
+      {konv && (
+        <div style={{padding:'12px 0', borderTop:'1px solid var(--border)', marginTop:8, fontSize:12.5, lineHeight:1.6}}>
+          <strong>Introkurs avsluttet i perioden:</strong>{' '}
+          {konv.andel != null
+            ? <><strong style={{color:'var(--green-ink)'}}>{konv.videre}</strong> gikk videre til medlemskap, {konv.ikkeVidere} gjorde det ikke — <strong>{Math.round(konv.andel*100)} %</strong>.</>
+            : konv.start ? 'ingen avsluttet introkurs i perioden.' : 'telles fra neste medlemsimport.'}
+          {konv.start && konv.start > (r.fra || '') && <span className="dim"> Spores fra {fmtDate(konv.start)}.</span>}
+        </div>
+      )}
       <div className="dim" style={{fontSize:11, padding:'12px 0 0', borderTop:'1px solid var(--border)', marginTop:8, lineHeight:1.6}}>
         {rc && (forrige
           ? <>Til sammenligning: av {forrige.av} innmeldte i {rc.navn} er {forrige.fast} faste nå{pstFor != null ? ` (${Math.round(pstFor*100)} %)` : ''}. Et eldre kull har hatt lengre tid på å bestemme seg, så tallene er ikke helt like å lese. </>
           : <>Ingen innmeldinger i {rc.navn} å sammenligne med. </>)}
-        Spond oppretter nytt medlemskap når en introdeltaker fortsetter, så registeret vet ikke hvem som startet på introkurs.
-        Funnelen følger derfor alle som meldte seg inn i perioden, og «fast medlem nå» er et gulv — ikke en ekte konverteringsrate.
+        Funnelen følger alle som meldte seg inn i perioden — også dem som meldte seg rett inn som medlem — så «fast medlem nå» er ikke det samme som konverteringen fra introkurs.
+        Den står i linja over: hver medlemsimport lagrer hvem som går fra introkurs til medlemskap, og hvem som slutter som introdeltaker.
       </div>
     </Tile>
   );
@@ -1679,7 +1714,7 @@ const root = ReactDOM.createRoot(document.getElementById('root'));
 Object.assign(window, {
   KPI, Tile, LeaderboardTable, TrendDelta, TrendPerGruppe, TrendPerMedlem,
   HendelseTegnforklaring, Avstemming, OmDataene, Fordelinger, KohortSeksjon, Funnel,
-  blendedWeeklyEntries, liveSince, liveSessionsSince, histMaxWeek, liveGruppeStats,
+  blendedWeeklyEntries, liveSince, liveSessionsSince, histMaxWeek, sheetsFullstendigFra, liveGruppeStats,
   ukeEtikett, isoUkenr, hexA, dataPeriode, freshnessSources, aarSerie, AAR_NA, COLORS,
   oktHarInnhold,
 });
