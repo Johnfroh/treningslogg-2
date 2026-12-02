@@ -135,6 +135,8 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
   const [egenFra, setEgenFra]=useDp(()=>mrSkyv(new Date().toISOString().slice(0,7), -2));
   const [egenTil, setEgenTil]=useDp(()=>new Date().toISOString().slice(0,7));
   const [valgt, setValgt]=useDp(()=>new Set(RAPPORT_PRESETS[0].seksjoner));
+  // Bytte av medlemstype (fra medlemsimporten) — til «intro → medlem».
+  const { kategoriBytter } = useMembers();
   const [sessions, setSessions]=useDp(null);
   const [vipps, setVipps]=useDp(null);
   // Fritekst til «Neste måned» i medlemsrapporten. Huskes i denne nettleseren
@@ -189,7 +191,7 @@ function Rapportbygger({ members, live, departed, okonomi, kpis, isStyre, terskl
 
   function byggData(){
     return buildRapportData(p.fra, p.til, {
-      members, sessions: sessions||[], live, departed, okonomi, vipps, kpis, terskler, tekster,
+      members, sessions: sessions||[], live, departed, okonomi, vipps, kpis, terskler, tekster, kategoriBytter,
     });
   }
   function tittel(){

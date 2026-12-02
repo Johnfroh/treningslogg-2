@@ -337,6 +337,7 @@ function mrSamle(okter, nokkel, oppmoteAv){
    ikke vite hvordan beltefordelingen så ut i mars. Panelet grupperer etter
    dette, så et datofilter aldri ser ut til å gjelde noe det ikke gjelder. */
 const RAPPORT_SEKSJONER = [
+  { key:'funn',     gruppe:'Aktivitet',  navn:'Funn — det som skiller seg ut', periode:true },
   // Medlemsbrevet, i den rekkefølgen det leses: tall, gratulerer, fremgang,
   // topp 5, hva vi trente på, neste måned.
   { key:'hoydepkt', gruppe:'Medlemsbrev', navn:'Måneden i tall',               periode:true },
@@ -373,7 +374,7 @@ const MR_MINST_DEKNING=0.7;
 const RAPPORT_PRESETS = [
   { key:'trener', navn:'Trenerrapport', periode:'forrige',
     hint:'Forrige måned · aktivitet, oppfølging og gradering',
-    seksjoner:['tall','okttyper','ukedager','okter','intro','stille','sluttet','gradert','aktivitet'] },
+    seksjoner:['funn','tall','okttyper','ukedager','okter','intro','stille','sluttet','gradert','aktivitet'] },
   { key:'aar', navn:'Årsrapport', periode:'iaar',
     hint:'Hittil i år · medlemmer, aktivitet og økonomi',
     seksjoner:['tall','okttyper','ukedager','sammens','belter','geografi','gradert','okonomi','pris'] },
@@ -624,6 +625,68 @@ function buildRapportData(fra, til, ctx){
 
   const innhold=mrInnhold(okter);
 
+  // --- Konvertering: introkurs → medlem ---
+  // Teller dem som avsluttet introkurs i perioden: gikk videre (bytte fra
+  // Introkurs i dash_kategori_bytter, lagret av medlemsimporten) mot gikk ikke
+  // videre (avgang som Introkurs, eller bytte til «Ikke aktiv»). Byttene
+  // spores fra første import med ny Code.gs; avganger før den datoen telles
+  // ikke, ellers ville andelen startet kunstig lavt.
+  let konvertering=null;
+  const kb=c.kategoriBytter;
+  if(Array.isArray(kb)){
+    const start=kb.reduce((m,r)=> (MR_ISO.test(r.dato||'') && (!m || r.dato<m)) ? r.dato : m, '');
+    const iPer = iso => MR_ISO.test(iso||'') && iPeriode(iso.slice(0,7));
+    const fraIntro=kb.filter(r=> r.fra==='Introkurs' && r.til!=='Introkurs' && iPer(r.dato));
+    const ikkeAktiv = r => /ikke\s*aktiv/i.test(r.medlemstype||'');
+    const videre=fraIntro.filter(r=> !ikkeAktiv(r)).length;
+    const ikkeVidere = start
+      ? sluttet.filter(r=> mrErIntroAvgang(r) && r.sluttet>=start).length + fraIntro.filter(ikkeAktiv).length
+      : 0;
+    const n=videre+ikkeVidere;
+    konvertering={ start, videre, ikkeVidere, andel: (start && n)? videre/n : null };
+  }
+
+  // --- Funn: det som skiller seg ut ---
+  // Enkle regler, med sperrer så de ikke peker på det alle vet: minst 3 økter
+  // med oppmøtetall for å sammenligne, og «lavest» gjelder bare økter med
+  // instruktør (åpen matte er alltid lavest). Høyst tre, i fast rekkefølge.
+  const funn=[];
+  const f1 = n => (Math.round(n*10)/10).toFixed(1);
+  const pst = (a,b) => Math.round((a-b)/b*100);
+  const snittAv = l => { const m=l.filter(s=>oppmoteAv(s)!=null); return { n:m.length, snitt: m.length? m.reduce((x,s)=>x+oppmoteAv(s),0)/m.length : 0 }; };
+  const grupperPa = (l, nok) => { const b={}; l.forEach(s=>{ const k=nok(s); (b[k]||(b[k]=[])).push(s); }); return b; };
+  const forrigeNavnF=mrPeriodeNavn(fFra, fTil);
+  const naType=grupperPa(okter, s=>s.oktType);
+  const forrType=grupperPa(okterF, s=>typeAv(s).type);
+  // 1. Største endring i snitt pr. økttype mot forrige periode (≥ 15 %).
+  let storst=null;
+  Object.keys(naType).forEach(t=>{
+    const a=snittAv(naType[t]), b=snittAv(forrType[t]||[]);
+    if(a.n<3 || b.n<3 || !b.snitt) return;
+    const p=pst(a.snitt, b.snitt);
+    if(!storst || Math.abs(p)>Math.abs(storst.p)) storst={ t, p, a:a.snitt, b:b.snitt };
+  });
+  if(storst && Math.abs(storst.p)>=15)
+    funn.push(`Største endring: ${storst.t} ${storst.p>0?'opp':'ned'} ${Math.abs(storst.p)} % — ${f1(storst.a)} pr. økt mot ${f1(storst.b)} i ${forrigeNavnF}.`);
+  // 2. Lavest snitt pr. økttype blant økter med instruktør (under 75 % av snittet).
+  const medInstr=okter.filter(s=>!mrUtenInstruktor(s));
+  const snittInstr=snittAv(medInstr);
+  const typer=Object.keys(naType).filter(t=> !naType[t].every(mrUtenInstruktor))
+    .map(t=>({ t, ...snittAv(naType[t].filter(s=>!mrUtenInstruktor(s))) })).filter(x=>x.n>=3);
+  const lavType=typer.slice().sort((a,b)=> a.snitt-b.snitt)[0];
+  if(lavType && snittInstr.n && lavType.snitt < 0.75*snittInstr.snitt)
+    funn.push(`Lavest snitt med instruktør: ${lavType.t}, ${f1(lavType.snitt)} pr. økt (snitt for økter med instruktør: ${f1(snittInstr.snitt)}).`);
+  // 3. Svakeste ukedag, økter med instruktør (under 80 % av snittet).
+  const dager=grupperPa(medInstr, s=>mrUkedag(s.date));
+  const lavDag=Object.keys(dager).map(k=>({ dag:MR_UKEDAG[+k], ...snittAv(dager[k]) })).filter(x=>x.n>=3)
+    .sort((a,b)=> a.snitt-b.snitt)[0];
+  if(lavDag && snittInstr.n && lavDag.snitt < 0.8*snittInstr.snitt)
+    funn.push(`Svakeste dag med instruktør: ${lavDag.dag.toLowerCase()}, ${f1(lavDag.snitt)} pr. økt.`);
+  // 4. Loggføring under 70 %.
+  if(innhold.forventet>=5 && innhold.med/innhold.forventet < MR_MINST_DEKNING)
+    funn.push(`Innhold mangler på ${innhold.uten} av ${innhold.forventet} økter med instruktør (${Math.round(innhold.med/innhold.forventet*100)} % loggført).`);
+  funn.splice(3);
+
   return {
     fra, til, mnd, antMnd, periodeNavn: mrPeriodeNavn(fra, til),
     forrigeNavn: mrPeriodeNavn(fFra, fTil),
@@ -641,7 +704,7 @@ function buildRapportData(fra, til, ctx){
     stilleUker, introUker,
     attFrom, umatchede: (live && live.unmatched) || 0,
     okRader, okSum, harOkonomi: Object.keys(okM).length>0 || vipps.length>0,
-    kpis, innhold,
+    kpis, innhold, funn, konvertering,
   };
 }
 
@@ -654,13 +717,18 @@ function buildRapportData(fra, til, ctx){
      rapporten og fanen aldri teller ulikt. Begge filene lastes etter denne,
      men funksjonene her kjøres først når rapporten lages. */
 const mrHarInnhold = o => oktHarInnhold(o);
+// Åpen matte har ingen instruktør og dermed ikke noe innhold å føre. Den
+// teller aldri som «mangler innhold» — verken i tellingen eller i snittet
+// for loggføring. Timeplanen (oktType) og gruppa avgjør, hvilken som helst.
+const mrUtenInstruktor = s => s.oktType==='Åpen matte' || mrOktGruppe(s)==='åpen matte';
 function mrInnhold(okter){
   const pos=IG_POS, act=IG_ACT;
   const niva=new Set(IG_NIVA);
   const kjerne = new Set(pos.concat(act));
   const tagsAv = o => (o.tags||[]).map(t=>String(t||'').toLowerCase().trim()).filter(Boolean);
 
-  const med = okter.filter(mrHarInnhold);
+  const forventet = okter.filter(o => !mrUtenInstruktor(o));
+  const med = forventet.filter(mrHarInnhold);
   // Pr. kjernetema: antall økter, første og siste gang i perioden.
   const tema={};
   pos.concat(act).forEach(k=>{ tema[k]={ key:k, navn:igEtikett(k), okter:0, forst:'', sist:'' }; });
@@ -676,7 +744,9 @@ function mrInnhold(okter){
       }
     });
   });
-  const temaRad = k => ({ ...tema[k], andel: med.length ? tema[k].okter/med.length : 0 });
+  // Andel av økter med innhold (maks 100 %: en åpen matte med tags teller i
+  // temaet, men ikke i nevneren).
+  const temaRad = k => ({ ...tema[k], andel: med.length ? Math.min(1, tema[k].okter/med.length) : 0 });
   const posListe=pos.map(temaRad), actListe=act.map(temaRad);
   const underdekket=pos.concat(act).filter(k=>!tema[k].okter).map(igEtikett);
   const egneTags=Object.keys(egne).map(t=>({ tag:t, okter:egne[t] }))
@@ -688,7 +758,7 @@ function mrInnhold(okter){
   // telles, men listes ikke i den trykte rapporten (de står i CSV/Excel).
   const typeB={};
   okter.forEach(o=>{
-    const e=typeB[o.oktType]||(typeB[o.oktType]={ type:o.oktType, alle:0, liste:[] });
+    const e=typeB[o.oktType]||(typeB[o.oktType]={ type:o.oktType, alle:0, liste:[], utenInstruktor:mrUtenInstruktor(o) });
     e.alle++;
     if(mrHarInnhold(o)) e.liste.push(o);
   });
@@ -696,7 +766,8 @@ function mrInnhold(okter){
     .sort((a,b)=> mrTypeRang(a.type)-mrTypeRang(b.type));
 
   return {
-    okter: okter.length, med: med.length, uten: okter.length-med.length,
+    okter: okter.length, forventet: forventet.length, aapen: okter.length-forventet.length,
+    med: med.length, uten: forventet.length-med.length,
     posListe, actListe, underdekket, egneTags, ord, prType,
     kjerne: o => tagsAv(o).filter(t=>kjerne.has(t)).map(igEtikett),
     egne: o => tagsAv(o).filter(t=>!kjerne.has(t) && !niva.has(t)),
@@ -720,6 +791,17 @@ function mrSeksjon(tittel, undertittel, innhold){
 }
 function mrTom(t){ return `<div class="tom">${mrEsc(t)}</div>`; }
 
+// Nøkkeltallet «intro → medlem». Gammel backend (ingen sporing) → ingen kort.
+function mrKonvKort(k, d){
+  if(!k) return '';
+  const tekst = k.andel==null
+    ? (k.start ? 'ingen avsluttet intro i perioden' : 'telles fra neste medlemsimport')
+    : `${k.videre} av ${k.videre+k.ikkeVidere} som avsluttet intro` +
+      (k.start > d.fra+'-01' ? ` · spores fra ${mrDagMnd(k.start)}` : '');
+  return `<div class="kpi"><div class="kv">${k.andel==null? '—' : Math.round(k.andel*100)+' %'}</div>` +
+    `<div class="kl">intro → medlem</div><div class="kd flat">${mrEsc(tekst)}</div></div>`;
+}
+
 // Tomme kolonner til handlingslister: skrives ut og fylles inn for hånd.
 const MR_HANDLING_TH='<th class="hand">Ansvarlig</th><th class="hand ok">Kontaktet ✓</th>';
 const MR_HANDLING_TD='<td class="hand"></td><td class="hand ok"><span class="boks"></span></td>';
@@ -729,6 +811,12 @@ const mrErIntroAvgang = r => r.kategori==='Introkurs';
 // Én renderer pr. seksjon. Returnerer '' når seksjonen ikke er valgt, slik at
 // rekkefølgen i rapporten er fast uansett hvilken rekkefølge man huket av i.
 const MR_RENDER = {
+  funn(d){
+    const l=d.funn||[];
+    return `<div class="sec funn"><h2>Funn<small>regnet automatisk · ${mrEsc(d.periodeNavn)}</small></h2>` +
+      (l.length? `<ul>${l.map(t=>`<li>${mrEsc(t)}</li>`).join('')}</ul>` : mrTom('Ingenting skiller seg tydelig ut denne perioden.')) +
+      `</div>`;
+  },
   tall(d){
     const pil=(na,forr)=>{
       if(!forr) return '';
@@ -739,11 +827,13 @@ const MR_RENDER = {
     const varsler=[];
     if(d.utenTall>0) varsler.push(`${d.utenTall} ${d.utenTall===1?'økt':'økter'} mangler oppmøtetall — de teller ikke i snittet.`);
     if(d.umatchede>0) varsler.push(`${d.umatchede} oppmøter er ikke koblet til registeret og mangler i tallene pr. medlem. Kjør avstemmingen før neste rapport.`);
-    return `<div class="sec"><div class="kpis">
+    const konv=mrKonvKort(d.konvertering, d);
+    return `<div class="sec"><div class="kpis"${konv? ' style="grid-template-columns:repeat(5,1fr)"' : ''}>
       <div class="kpi"><div class="kv">${mrNf(d.okter.length)}</div><div class="kl">økter holdt</div><div class="kd">${pil(d.okter.length,d.okterForrige)}</div></div>
       <div class="kpi"><div class="kv">${mrNf(d.oppmoterTot)}</div><div class="kl">oppmøter</div><div class="kd">${pil(d.oppmoterTot,d.oppmoterForrige)}</div></div>
       <div class="kpi"><div class="kv">${d.snitt.toFixed(1)}</div><div class="kl">snitt pr. økt</div><div class="kd">${pil(d.snitt,d.snittForrige)}</div></div>
       <div class="kpi"><div class="kv">${mrNf(d.unike)}</div><div class="kl">innom matta</div><div class="kd">${pil(d.unike,d.unikeForrige)}</div></div>
+      ${konv}
     </div>${varsler.length? `<div class="varsel"><strong>Merk:</strong> ${varsler.map(mrEsc).join(' ')}</div>`:''}</div>`;
   },
   grupper(d){
@@ -813,7 +903,7 @@ const MR_RENDER = {
     const alle=x.posListe.concat(x.actListe);
     const liste=n=> n.length<=1? n.join('') : n.slice(0,-1).join(', ')+' og '+n[n.length-1];
     const mest=alle.filter(t=>t.okter>0).slice().sort((a,b)=> b.okter-a.okter).slice(0,3).map(t=>t.navn);
-    const dekning=x.med/x.okter;
+    const dekning=x.forventet? x.med/x.forventet : 0;
     const minst=dekning>=MR_MINST_DEKNING ? alle.slice().sort((a,b)=> a.okter-b.okter).slice(0,2).map(t=>t.navn) : [];
     const setning=(mest.length? `<strong>Mest trent:</strong> ${mrEsc(liste(mest))}.` : '') +
       (minst.length? ` <strong>Minst trent:</strong> ${mrEsc(liste(minst))}.` : '');
@@ -825,7 +915,7 @@ const MR_RENDER = {
         <span class="dt"><span style="width:${Math.round(nB/(nB+nC)*100)}%;background:var(--accent)"></span><span style="flex:1;background:var(--blue)"></span></span>
         <span class="dl" style="text-align:right"><strong>${nC}</strong> C2C</span></div>` : '';
     // Antall pr. tema og egne tags står i trenerversjonen (seksjonen «Temaer»).
-    return mrSeksjon('Dette trente vi på', `${x.med} av ${x.okter} økter loggført`,
+    return mrSeksjon('Dette trente vi på', `${x.med} av ${x.forventet} økter med instruktør loggført`,
       (setning? `<div class="setning">${setning}</div>` : mrTom('Ingen av øktene har registrert temaer ennå.')) + delt);
   },
   // Fritekst skrevet i eksportvinduet. Tomt → ingen seksjon.
@@ -900,11 +990,12 @@ const MR_RENDER = {
     const egne=x.egneTags.slice(0,30).map(t=>`${mrEsc(t.tag)} <span class="dim">(${t.okter})</span>`).join(' · ');
     const ord=x.ord.map(e=>`${mrEsc(e.ord)} <span class="dim">(${e.n})</span>`).join(' · ');
     return `<div class="sec"><h2>Temaer trent i perioden<small>${mrEsc(d.periodeNavn)}</small></h2>
-      <div class="kpis">${kort(mrNf(x.okter),'økter')}${kort(mrNf(x.med),'med innhold')}${kort(mrNf(x.uten),'uten innhold')}${kort(mrNf(x.underdekket.length),'temaer ikke trent')}</div>
+      <div class="kpis">${kort(mrNf(x.forventet),'økter med instruktør')}${kort(mrNf(x.med),'med innhold')}${kort(mrNf(x.uten),'uten innhold')}${kort(mrNf(x.underdekket.length),'temaer ikke trent')}</div>
       <div class="two" style="margin-top:18px"><div>${tabell('Posisjoner',x.posListe)}</div><div>${tabell('Handlinger',x.actListe)}</div></div>
       <div class="note">Tallet er antall økter merket med temaet; søylen er andelen av økter med innhold. Siste kolonne er siste gang i perioden.` +
       (x.underdekket.length? ` <strong>Ikke trent:</strong> ${mrEsc(x.underdekket.join(', '))}.`:'') +
-      (x.uten? ` ${x.uten} ${x.uten===1?'økt':'økter'} mangler innhold og er ikke med i temaene.`:'') + `</div>` +
+      (x.uten? ` ${x.uten} ${x.uten===1?'økt':'økter'} med instruktør mangler innhold og er ikke med i temaene.`:'') +
+      (x.aapen? ` Åpen matte (${x.aapen} ${x.aapen===1?'økt':'økter'}) har ingen instruktør og er holdt utenfor.`:'') + `</div>` +
       (egne? `<h3 style="margin-top:18px">Egne tags</h3><div style="font-size:12.5px;line-height:1.9">${egne}</div>`:'') +
       (ord? `<h3 style="margin-top:18px">Mest nevnt i innholdsteksten</h3><div style="font-size:12.5px;line-height:1.9">${ord}</div>
         <div class="note">Antall økter ordet eller uttrykket står i. Småord og kjernetemaene er tatt ut.</div>`:'') +
@@ -913,7 +1004,8 @@ const MR_RENDER = {
   innhold(d){
     const x=d.innhold;
     if(!x.med) return mrSeksjon('Innhold pr. økt','',mrTom(x.okter? 'Ingen av øktene i perioden har registrert innhold.' : 'Ingen økter i perioden.'));
-    const blokker=x.prType.map(g=>{
+    // Åpen matte vises bare om noen likevel har ført innhold der.
+    const blokker=x.prType.filter(g=> !g.utenInstruktor || g.liste.length).map(g=>{
       const rader=g.liste.map(o=>{
         const kj=x.kjerne(o), eg=x.egne(o);
         const tags=kj.concat(eg).map(t=>`<span class="tg">${mrEsc(t)}</span>`).join('');
@@ -923,14 +1015,14 @@ const MR_RENDER = {
           (tags? `<div style="margin-top:4px">${tags}</div>`:'') + `</td>` +
           `<td class="dim" style="vertical-align:top">${mrEsc(o.trainer||'')}</td></tr>`;
       }).join('');
-      const mangler=g.alle-g.liste.length;
+      const mangler=g.utenInstruktor? 0 : g.alle-g.liste.length;
       return `<h3 style="margin-top:18px">${mrEsc(g.type)} · ${g.liste.length} av ${g.alle} ${g.alle===1?'økt':'økter'} med innhold</h3>` +
         (rader? `<table><thead><tr><th style="width:70px">Dato</th><th>Økt og innhold</th><th style="width:90px">Trener</th></tr></thead><tbody>${rader}</tbody></table>`
               : mrTom('Ingen registrert innhold.')) +
         (rader && mangler? `<div class="note">+ ${mangler} ${mangler===1?'økt':'økter'} uten registrert innhold.</div>`:'');
     }).join('');
-    return mrSeksjon('Innhold pr. økt', `${x.med} av ${x.okter} økter med innhold · pr. økttype, eldst først`, blokker +
-      '<div class="note">Innhold = trenerens innholdstekst eller temaer, slik de er ført i kalenderen. Økter uten innhold er med i Excel/CSV-uttrekket.</div>');
+    return mrSeksjon('Innhold pr. økt', `${x.med} av ${x.forventet} økter med instruktør har innhold · pr. økttype, eldst først`, blokker +
+      '<div class="note">Innhold = trenerens innholdstekst eller temaer, slik de er ført i kalenderen. Åpen matte har ingen instruktør og regnes ikke som manglende. Økter uten innhold er med i Excel/CSV-uttrekket.</div>');
   },
   intro(d){
     const rader=d.intro.map(m=>
@@ -1122,8 +1214,13 @@ const MR_TABELL = {
       ['Innom matta', d.unike, d.unikeForrige],
       ['Økter uten ført oppmøte', d.utenTall, ''],
       ['Umatchede oppmøter', d.umatchede, ''],
-    ],
+    ].concat(d.konvertering && d.konvertering.andel!=null ? [
+      ['Intro → medlem (%)', Math.round(d.konvertering.andel*100), ''],
+      ['Avsluttet intro, gikk videre', d.konvertering.videre, ''],
+      ['Avsluttet intro, gikk ikke videre', d.konvertering.ikkeVidere, ''],
+    ] : []),
   }),
+  funn: d => ({ kolonner:['Funn'], rader:(d.funn||[]).map(t=>[t]) }),
   grupper: d => ({
     kolonner:['Gruppe','Økter','Oppmøter','Snitt pr. økt'],
     rader:d.gruppeListe.map(g=>[g.gruppe, g.okter, g.oppmoter, mrRund1(g.snitt)]),
@@ -1184,7 +1281,7 @@ const MR_TABELL = {
       kolonner:['Dato','Ukedag','Tid','Økttype','Gruppe','Trener','Tittel','Innhold','Kjernetemaer','Egne tags','Har innhold','Oppmøte'],
       rader:d.okter.map(o=>[mrDato(o.date), MR_UKEDAG[mrUkedag(o.date)], o.time||'', o.oktType, o.group||'',
         o.trainer||'', o.title||'', String(o.content||'').trim(), x.kjerne(o).join(', '), x.egne(o).join(', '),
-        mrHarInnhold(o)?'ja':'nei', (o.attendance==null||o.attendance==='')? '' : Number(o.attendance)]),
+        mrHarInnhold(o)?'ja':(mrUtenInstruktor(o)?'åpen matte':'nei'), (o.attendance==null||o.attendance==='')? '' : Number(o.attendance)]),
     };
   },
   gradert: d => ({
@@ -1403,6 +1500,8 @@ function buildRapportHTML(d, valgte, tittel){
   .prikk{ letter-spacing:2px; font-size:13px; }
   .fra{ font-size:10px; }
   .setning{ font-size:13.5px; line-height:1.7; }
+  .funn{ border:1px solid var(--rule); border-left:4px solid var(--accent); border-radius:10px; padding:14px 18px; }
+  .funn ul{ margin:0 0 0 18px; font-size:13px; line-height:1.75; }
   .delt{ display:flex; align-items:center; gap:10px; margin-top:12px; font-size:12.5px; max-width:420px; }
   .delt .dl{ width:58px; } .delt .dt{ flex:1; display:flex; height:12px; border-radius:6px; overflow:hidden; background:#F4F3FB; }
   .delt .dt>span{ display:block; height:100%; }
