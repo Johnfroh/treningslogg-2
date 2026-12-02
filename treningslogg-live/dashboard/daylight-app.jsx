@@ -753,7 +753,10 @@ function Innhold({ q, onEndreQ }){
   const r = periodeTilIdag(p);
   const iGruppe = data.okter.filter(o => gruppe === 'alle' || o.group === gruppe);
   const okter = iGruppe.filter(o => (!r.fra || o.date >= r.fra) && o.date <= r.til);
-  const medInnhold = okter.filter(oktHarInnhold);
+  // Åpen matte har ingen instruktør — ikke noe innhold å føre. Holdes utenfor
+  // «med/uten innhold» (samme regel som Logging pr. gruppe og rapporten).
+  const medInstruktor = okter.filter(o => o.group !== 'åpen matte');
+  const medInnhold = medInstruktor.filter(oktHarInnhold);
   // Antall økter pr. tema i perioden (til «Underdekket»). «Sist trent» og
   // ukerytmen regnes i TemaUkekart (innhold-grafer.jsx).
   const antall = {};
@@ -772,8 +775,8 @@ function Innhold({ q, onEndreQ }){
       <div className="grid-4">
         <KPI label="Økter" value={fmtN(okter.length)} delta={`loggede + importerte · ${gNavn}`}/>
         <KPI label="Med innhold" value={fmtN(medInnhold.length)}
-          delta={okter.length ? `innholdstekst eller temaer · ${fmtPct(medInnhold.length/okter.length)}` : 'innholdstekst eller temaer'}/>
-        <KPI label="Uten innhold" value={fmtN(okter.length - medInnhold.length)} delta="bør fylles ut i kalenderen" status={okter.length - medInnhold.length > 0 ? 'handling' : null}/>
+          delta={medInstruktor.length ? `av ${fmtN(medInstruktor.length)} med instruktør · ${fmtPct(medInnhold.length/medInstruktor.length)}` : 'innholdstekst eller temaer'}/>
+        <KPI label="Uten innhold" value={fmtN(medInstruktor.length - medInnhold.length)} delta="bør fylles ut i kalenderen · åpen matte ikke med" status={medInstruktor.length - medInnhold.length > 0 ? 'handling' : null}/>
         <KPI label="Underdekket" value={fmtN(underdekket.length)} delta={`av ${CORE_POS.length + CORE_ACT.length} kjernetemaer · ingen økter i perioden`} status={underdekket.length > 0 ? 'handling' : null}/>
       </div>
 
