@@ -8,8 +8,9 @@ Fullverdig klubbpanel for Bodø Jiu Jitsu. Samme stack som trener-appen
 UI-en kjører på `/dashboard`. **Medlemsregister, gradering og økonomi
 leses/skrives mot Google Sheets** via Apps Script (`dashList`, `dashGrade`,
 `dashUndoLast`, `dashImportRoster`, `dashImportOkonomi`) — samme `/api`-proxy
-og Cloudflare Access som trener-appen. De aggregerte KPI-ene (oppmøte-heatmap,
-kohort, leaderboard) leses fortsatt fra statisk `data/kpis.json`.
+og Cloudflare Access som trener-appen. De historiske KPI-ene (oppmøte-heatmap,
+kohort, leaderboard) leses fra arket `dash_historikk` (tidligere `data/kpis.json`,
+fjernet fra det offentlige repoet).
 
 Backend-ark (opprettes av `_setupDashSheets` i Code.gs):
 
@@ -140,7 +141,7 @@ Gjenstår:
 
 - `fetchDash()` → register + økonomi fra `/api` (Sheets via Apps Script).
 - `grade()` / `undoLast()` / `importRoster()` / `importOkonomi()` → skriving.
-- `fetchKpis()` → statisk `data/kpis.json` for oppmøte-/historikk-aggregater.
+- `fetchKpis()` → historiske oppmøte-/historikk-aggregater fra arket `dash_historikk`.
   Medlemsbaserte tall (antall, kategori, kjønn, belte, alder, geografi,
   pris/MRR) regnes live fra registeret i `mergeLiveKpis()` (daylight-app.jsx),
   så de stemmer med faktisk medlemstall.
@@ -191,4 +192,3 @@ dashboardet enten utilgjengelig eller utilstrekkelig beskyttet.
 | `data-tab.jsx` | Data-fanen: innstillinger, import, om dataene |
 | `settings-panels.jsx` | Terskler, snapshots og hendelser (seksjoner i Data) |
 | `tweaks-panel.jsx` | Tema-justering (font/farge/avrunding) |
-| `data/*.json` | Anonymiserte demo-data (Fase 1) |

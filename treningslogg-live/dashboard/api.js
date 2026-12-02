@@ -3,9 +3,9 @@
 //
 // Fase 2: medlemsregister, gradering og økonomi leses/skrives mot Google
 //   Sheets via Apps Script (samme /api-proxy og samme Cloudflare Access som
-//   trener-appen). De aggregerte KPI-ene (oppmøte-heatmap, kohort,
-//   leaderboard) leses fortsatt fra statisk data/kpis.json — oppmøte-
-//   konvergering med trener-appen kommer i en senere fase.
+//   trener-appen). De historiske KPI-ene (oppmøte 2023–april 2026, kohort,
+//   leaderboard) ligger i arket dash_historikk — de lå tidligere i
+//   data/kpis.json i det offentlige repoet.
 //
 // Personvern: maskMember() håndheves på lesesiden, slik at mindreårige aldri
 // når frontend med annet enn fornavn — uansett hva som ligger lagret.
@@ -61,12 +61,6 @@ window.DASH_API = (function () {
         throw new Error('fikk ikke kontakt med serveren — innloggingen har trolig gått ut. Last siden på nytt (Ctrl/Cmd+R) og logg inn igjen.');
       }
     }
-  }
-
-  async function getJSON(path) {
-    const res = await fetch(path, { cache: 'no-store' });
-    if (!res.ok) throw new Error(path + ' feilet: ' + res.status);
-    return res.json();
   }
 
   async function get(action, extra) {
@@ -162,17 +156,14 @@ window.DASH_API = (function () {
   return {
     // ── Lesing ──
     // Aggregerte KPI-er (fortsatt statisk i denne fasen).
-    // Historiske nøkkeltall. Fra Sheets (dash_historikk) når de er flyttet dit;
-    // ellers, eller om Sheets ikke svarer, fra den statiske fila som før.
-    // _kilde sier hvor de kom fra (vises i Data → Innstillinger).
+    // Historiske nøkkeltall fra Sheets (dash_historikk). Fila i repoet er
+    // slettet, så det finnes ingen reserve: tom historikk er en feil.
     fetchKpis() {
-      const fraFil = () => getJSON('data/kpis.json').then(k => ({ ...k, _kilde: 'fil' }));
-      return get('dashHistorikk')
-        .then(h => (h && h.data) ? { ...h.data, _kilde: 'sheets', _oppdatert: h.oppdatert } : fraFil())
-        .catch(fraFil);
+      return get('dashHistorikk').then(h => {
+        if (!h || !h.data) throw new Error('fant ingen historiske tall i Sheets (arket dash_historikk er tomt)');
+        return { ...h.data, _kilde: 'sheets', _oppdatert: h.oppdatert };
+      });
     },
-    // Bare den statiske fila — til flyttingen og kontrollen etterpå.
-    fetchKpisFil() { return getJSON('data/kpis.json'); },
     fetchHistorikk() { return get('dashHistorikk'); },
     saveHistorikk(historikk) { return post({ action: 'dashHistorikkLagre', historikk }); },
     // Register + meta fra Sheets. Medlemmer alltid maskert. (Økonomi hentes

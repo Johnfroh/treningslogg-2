@@ -229,7 +229,7 @@ function blendedWeeklyEntries(kpis, live){
   return Object.entries(out).sort((a,b) => a[0].localeCompare(b[0]));
 }
 
-// Slå sammen statiske KPI-er (oppmøte/historikk fra kpis.json) med live
+// Slå sammen historiske KPI-er (oppmøte/historikk fra dash_historikk, tidligere kpis.json) med live
 // medlems-aggregater regnet fra registeret. Øyeblikksbilde-feltene
 // (antall, kategori, kjønn, belte, alder, pris/MRR) overstyres med live-data
 // så de stemmer med registeret; oppmøte- og historikkfelt beholdes statiske.
@@ -280,7 +280,7 @@ function mergeLiveKpis(kpis, members, departed){
   const spond=!!(departed && departed.spond);
   const signups= spond ? innPerAar : {...(kpis.signupsPerYear||{})};
   if(!spond) Object.keys(innPerAar).forEach(y=>{ if(innPerAar[y] > (signups[y]||0)) signups[y]=innPerAar[y]; });
-  // Avgang: det statiske grunnlaget stopper der kpis.json ble laget. Alt som er
+  // Avgang: det historiske grunnlaget stopper der kpis.json ble laget (april 2026). Alt som er
   // registrert i dash_departed etter det legges oppå. Radene er nøklet på
   // medlems-id, så en ny import teller ikke de samme personene på nytt.
   // Med importerte utmeldinger erstatter de det statiske grunnlaget (som
@@ -326,7 +326,8 @@ function App() {
   // fra i topplinja — tallene i «I dag» skal aldri være et mysterium.
   const terskler = (settings && settings.values) || TERSKEL_FALLBACK;
   const standardTerskler = !(settings && settings.values);
-  const kpis = React.useMemo(() => mergeLiveKpis(staticKpis, members, departed), [staticKpis, members, departed]);
+  const kpisFeil = staticKpis && staticKpis._feil;
+  const kpis = React.useMemo(() => mergeLiveKpis(kpisFeil ? null : staticKpis, members, departed), [staticKpis, kpisFeil, members, departed]);
   const charts = deriveCharts(kpis);
   const isStyre = !!(access && access.isStyre);
   // «oppdatert» i overskriften = sist noe faktisk kom inn (nyeste kilde).
@@ -396,7 +397,13 @@ function App() {
     location.hash = '#' + tab + (qs ? '?' + qs : '');
   };
 
-  if (!kpis) return <div style={{padding:40, color:'#9290A6'}}>Laster…</div>;
+  if (!kpis) return kpisFeil
+    ? <div style={{padding:40, maxWidth:560, lineHeight:1.6}}>
+        <strong>Kunne ikke hente de historiske tallene.</strong>
+        <div className="dim" style={{fontSize:13, marginTop:6}}>{kpisFeil}. Sjekk at Code.gs er oppdatert i Apps Script, og last siden på nytt.</div>
+        <button className="btn primary sm" style={{marginTop:12}} onClick={()=>location.reload()}>Last på nytt</button>
+      </div>
+    : <div style={{padding:40, color:'#9290A6'}}>Laster…</div>;
   // Identitetsbro: umatchede oppmøter er én rot bak feil i leaderboard, oppmøte
   // OG konvertering. Gjør den til en tydelig inngang, ikke en boks nederst.
   const unmatched = (live && live.unmatched) ? live.unmatched : 0;
