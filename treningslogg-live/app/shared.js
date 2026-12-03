@@ -88,10 +88,47 @@ const parseYmdM = (s) => { const [y,m,d] = s.split('-').map(Number); return new 
 const sameMonth = (a, b) => a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
 
 // Lager en tag-id av fri tekst: "Closed Guard" → "closed-guard", "Åpen matte" → "apen-matte"
-const slugifyTag = (s) => String(s || '').trim().toLowerCase()
+// Samme tema skrevet på ulike måter → én skrivemåte. Speiler DASH_TAG_SAMME
+// i apps-script/Code.gs (som er fasit — den rydder også ved lagring).
+const TAG_SAMME = {
+  'escape': 'escapes', 'takedown': 'takedowns', 'sweep': 'sweeps', 'submission': 'submissions',
+  'pin': 'pins', 'pass': 'passing', 'guard-passing': 'passing',
+  'side-control': 'sidekontroll', 'side-kontroll': 'sidekontroll', 'sidecontrol': 'sidekontroll',
+  'back-control': 'back', 'rygg': 'back',
+  'grunn': 'basics', 'basic': 'basics', 'fundamentals': 'basics', 'fundamental': 'basics', 'grunnleggende': 'basics',
+  'standing': 'staende', 'staaende': 'staende', 'stande': 'staende',
+  'leg-lock': 'beinlas', 'leg-locks': 'beinlas', 'leglock': 'beinlas', 'leglocks': 'beinlas', 'beinlaas': 'beinlas', 'leg-entanglement': 'beinlas',
+  'retention': 'guard-retention', 'guardretention': 'guard-retention',
+  'transition': 'overganger', 'transitions': 'overganger', 'overgang': 'overganger',
+  'rolling': 'sparring', 'rulling': 'sparring',
+  'halfguard': 'half-guard', 'closedguard': 'closed-guard', 'openguard': 'open-guard',
+  'lasso-guard': 'lassoguard', 'sit-up-guard': 'situp-guard', 'situpguard': 'situp-guard',
+  'single-leg-x': 'slx', 'leg-drag': 'legdrag', 'armdrag': 'arm-drag',
+  'rnc': 'rear-naked-choke', 'triangle': 'triangel', 'arm-bar': 'armbar',
+};
+const slugifyTagRaa = (s) => String(s || '').trim().toLowerCase()
   .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å/g, 'a')
   .normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const slugifyTag = (s) => { const x = slugifyTagRaa(s); return TAG_SAMME[x] || x; };
+
+// Forslag mens treneren skriver en tag: kjente tags som inneholder det som er
+// skrevet (de som begynner likt først). kandidater = [{ id, label }].
+const tagForslag = (tekst, kandidater, valgte, maks = 8) => {
+  const q = slugifyTagRaa(tekst);
+  if (!q) return [];
+  // Skriver man starten på en gammel skrivemåte («fundam…»), foreslås den nye.
+  const kanon = new Set(Object.keys(TAG_SAMME).filter(k => k.indexOf(q) === 0).map(k => TAG_SAMME[k]));
+  const sett = new Set();
+  return (kandidater || [])
+    .filter(k => { if (sett.has(k.id) || (valgte || []).includes(k.id)) return false; sett.add(k.id); return true; })
+    .map(k => {
+      const i = k.id.indexOf(q), j = slugifyTagRaa(k.label || '').indexOf(q);
+      const treff = (i === 0 || j === 0) ? 0 : kanon.has(k.id) ? 1 : (i > 0 || j > 0) ? 2 : -1;
+      return { k, treff };
+    })
+    .filter(x => x.treff >= 0).sort((a, b) => a.treff - b.treff).slice(0, maks).map(x => x.k);
+};
 
 // Telle tag-bruk på tvers av økter
 const countTagUse = (sessions) => {
@@ -350,4 +387,4 @@ function SparringTid({ T, verdier, onEndre }) {
     ))
   );
 }
-if (typeof window !== 'undefined') Object.assign(window, { SparringTid, sparringTekst, SPARRING_FELT, SPARRING_MIN });
+if (typeof window !== 'undefined') Object.assign(window, { SparringTid, sparringTekst, SPARRING_FELT, SPARRING_MIN, tagForslag, TAG_SAMME });

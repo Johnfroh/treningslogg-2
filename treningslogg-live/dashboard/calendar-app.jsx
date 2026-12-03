@@ -9,14 +9,35 @@ const { useState: useCs, useEffect: useCe } = React;
 const CAL_GROUPS = DASH_GRUPPER;
 const CAL_GROUP_COLOR = DASH_GRUPPE_FARGE;
 const CAL_TAGCATS = [
-  { kind:'position', label:'Posisjon', color:'#34B98C', tags:['guard','mount','sidekontroll','back','c2c','c2b'] },
-  { kind:'action',   label:'Handling', color:'#F2825F', tags:['passing','escapes','submissions','takedowns','sweeps','pins'] },
+  { kind:'position', label:'Posisjon', color:'#34B98C', tags:['guard','mount','sidekontroll','back','c2c','c2b','staende','turtle','beinlas'] },
+  { kind:'action',   label:'Handling', color:'#F2825F', tags:['passing','escapes','submissions','takedowns','sweeps','pins','guard-retention','overganger','sparring'] },
 ];
-const CAL_NIVAA = ['grunn','erfaren','mix','junior'];
+const CAL_NIVAA = ['basics','erfaren','mix','junior'];
 const MND_FULL = ['januar','februar','mars','april','mai','juni','juli','august','september','oktober','november','desember'];
 const DAY_HDR = ['man','tir','ons','tor','fre','lør','søn'];
 
-const calSlug = s => String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+// Samme tema skrevet på ulike måter → én skrivemåte. Speiler DASH_TAG_SAMME i
+// apps-script/Code.gs (fasit — rydder også ved lagring) og TAG_SAMME i app/shared.js.
+const CAL_TAG_SAMME = {
+  'escape': 'escapes', 'takedown': 'takedowns', 'sweep': 'sweeps', 'submission': 'submissions',
+  'pin': 'pins', 'pass': 'passing', 'guard-passing': 'passing',
+  'side-control': 'sidekontroll', 'side-kontroll': 'sidekontroll', 'sidecontrol': 'sidekontroll',
+  'back-control': 'back', 'rygg': 'back',
+  'grunn': 'basics', 'basic': 'basics', 'fundamentals': 'basics', 'fundamental': 'basics', 'grunnleggende': 'basics',
+  'standing': 'staende', 'staaende': 'staende', 'stande': 'staende',
+  'leg-lock': 'beinlas', 'leg-locks': 'beinlas', 'leglock': 'beinlas', 'leglocks': 'beinlas', 'beinlaas': 'beinlas', 'leg-entanglement': 'beinlas',
+  'retention': 'guard-retention', 'guardretention': 'guard-retention',
+  'transition': 'overganger', 'transitions': 'overganger', 'overgang': 'overganger',
+  'rolling': 'sparring', 'rulling': 'sparring',
+  'halfguard': 'half-guard', 'closedguard': 'closed-guard', 'openguard': 'open-guard',
+  'lasso-guard': 'lassoguard', 'sit-up-guard': 'situp-guard', 'situpguard': 'situp-guard',
+  'single-leg-x': 'slx', 'leg-drag': 'legdrag', 'armdrag': 'arm-drag',
+  'rnc': 'rear-naked-choke', 'triangle': 'triangel', 'arm-bar': 'armbar',
+};
+const calSlugRaa = s => String(s||'').toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/å/g,'a').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const calSlug = s => { const x = calSlugRaa(s); return CAL_TAG_SAMME[x] || x; };
+const CAL_ETIKETT = { c2c:'C2C', c2b:'C2B', staende:'stående', beinlas:'beinlås', 'guard-retention':'guard retention' };
+const calTagNavn = t => CAL_ETIKETT[t] || t;
 const calYmd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const calToday = () => calYmd(new Date());
 
@@ -33,7 +54,7 @@ const calSparringTekst = o => CAL_SPARRING
   .join(' · ');
 
 /* ---------- Logg/rediger-modal ---------- */
-function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose, onSaved }){
+function LogSessionModal({ initial, dateDefault, defaultType, trainers, kjenteTags, onClose, onSaved }){
   const ex = initial || null;                     // { id, kind:'logged'|'planned', ...felt }
   const [type, setType] = useCs(ex ? ex.kind : (defaultType || 'logged'));
   const [date, setDate] = useCs(ex ? ex.date : (dateDefault || calToday()));
@@ -82,6 +103,14 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
   }
 
   const tagSugg = CAL_NIVAA.filter(n=>!tags.includes(n));
+  // Forslag mens man skriver: faste temaer + tags brukt på tidligere økter.
+  const q = calSlugRaa(custom);
+  // Skriver man starten på en gammel skrivemåte («fundam…»), foreslås den nye.
+  const gamle = new Set(!q ? [] : Object.keys(CAL_TAG_SAMME).filter(k=>k.indexOf(q)===0).map(k=>CAL_TAG_SAMME[k]));
+  const alleKjente = CAL_TAGCATS.flatMap(c=>c.tags).concat(CAL_NIVAA, kjenteTags || []);
+  const treff = !q ? [] : Array.from(new Set(alleKjente)).filter(t=>!tags.includes(t))
+    .map(t=>({ t, i: Math.min(...[t.indexOf(q), calSlugRaa(calTagNavn(t)).indexOf(q)].filter(x=>x>=0).concat(gamle.has(t) ? 0.5 : 99)) }))
+    .filter(x=>x.i<99).sort((a,b)=>a.i-b.i).slice(0,8).map(x=>x.t);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal import-modal" onClick={e=>e.stopPropagation()}>
@@ -156,7 +185,7 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
                     {cat.tags.map(t=>(
                       <button key={t} type="button" onClick={()=>toggleTag(t)} className="btn sm"
                         style={{textTransform:'uppercase',fontSize:11,letterSpacing:'.08em',
-                          background: tags.includes(t)?cat.color:'transparent', color: tags.includes(t)?'#fff':'var(--ink)', borderColor:cat.color}}>{t}</button>
+                          background: tags.includes(t)?cat.color:'transparent', color: tags.includes(t)?'#fff':'var(--ink)', borderColor:cat.color}}>{calTagNavn(t)}</button>
                     ))}
                   </div>
                 </div>
@@ -168,14 +197,21 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
                     <button key={t} type="button" onClick={()=>toggleTag(t)} className="btn sm" style={{textTransform:'uppercase',fontSize:11}}>+ {t}</button>
                   ))}
                 </div>
+                {treff.length>0 && (
+                  <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
+                    {treff.map(t=>(
+                      <button key={t} type="button" className="btn sm tag-forslag" onClick={()=>{ toggleTag(t); setCustom(''); }} style={{borderStyle:'dashed'}}>+ {calTagNavn(t)}</button>
+                    ))}
+                  </div>
+                )}
                 <div style={{display:'flex',gap:6}}>
-                  <input type="text" placeholder="eget tema…" value={custom} onChange={e=>setCustom(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addCustom();}}}/>
+                  <input type="text" placeholder="skriv et tema — forslag kommer opp" value={custom} onChange={e=>setCustom(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addCustom();}}}/>
                   <button type="button" className="btn ghost sm" onClick={addCustom}>Legg til</button>
                 </div>
                 {tags.length>0 && (
                   <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}}>
                     {tags.map(t=>(
-                      <span key={t} className="tag" style={{cursor:'pointer'}} onClick={()=>toggleTag(t)} title="klikk for å fjerne">{t} ✕</span>
+                      <span key={t} className="tag" style={{cursor:'pointer'}} onClick={()=>toggleTag(t)} title="klikk for å fjerne">{calTagNavn(t)} ✕</span>
                     ))}
                   </div>
                 )}
@@ -229,6 +265,13 @@ function Kalender({ q, onEndreQ }){
     DASH_API.fetchCalendar().then(setData).catch(e=>setErr(e.message||'feil'));
   }
   useCe(() => { load(); }, []);
+
+  // Tags brukt på tidligere økter, mest brukte først — til forslag i skjemaet.
+  const kjenteTags = React.useMemo(() => {
+    const n = {};
+    ((data && data.sessions) || []).forEach(o => (o.tags || []).forEach(t => { n[t] = (n[t] || 0) + 1; }));
+    return Object.keys(n).sort((x, y) => n[y] - n[x]);
+  }, [data]);
 
   const byDate = React.useMemo(() => {
     const map = {};
@@ -330,7 +373,7 @@ function Kalender({ q, onEndreQ }){
                 <span className="dim" style={{fontSize:11,whiteSpace:'nowrap'}}>{it.time||'—'}{it.kind==='planned'?' · planlagt':''}</span>
               </div>
               {it.content && <div className="dim" style={{fontSize:12,marginTop:4,lineHeight:1.5}}>{it.content}</div>}
-              {it.tags && it.tags.length>0 && <div style={{display:'flex',gap:4,flexWrap:'wrap',marginTop:6}}>{it.tags.map(t=><span key={t} className="tag" style={{fontSize:11}}>{t}</span>)}</div>}
+              {it.tags && it.tags.length>0 && <div style={{display:'flex',gap:4,flexWrap:'wrap',marginTop:6}}>{it.tags.map(t=><span key={t} className="tag" style={{fontSize:11}}>{calTagNavn(t)}</span>)}</div>}
               {it.kind==='logged' && calSparringTekst(it) && <div className="dim" style={{fontSize:11,marginTop:4}}>{calSparringTekst(it)}</div>}
               {it.kind==='logged' && it.attendance!=null && <div className="dim" style={{fontSize:11,marginTop:4}}>{it.attendance} oppmøtt</div>}
             </div>
@@ -343,10 +386,11 @@ function Kalender({ q, onEndreQ }){
         dateDefault={modal.dateDefault}
         defaultType={modal.type}
         trainers={data.trainers}
+        kjenteTags={kjenteTags}
         onClose={()=>setModal(null)}
         onSaved={onSaved}/>}
     </div>
   );
 }
 
-Object.assign(window, { Kalender, LogSessionModal, calSparringTekst });
+Object.assign(window, { Kalender, LogSessionModal, calSparringTekst, calTagNavn });

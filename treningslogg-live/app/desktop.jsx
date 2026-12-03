@@ -30,7 +30,7 @@ const _mapClassToGroup = (raw) => {
 // Foreslår nivå-tag basert på Spond-tittel. Returnerer null hvis ukjent.
 const _suggestNivaa = (raw) => {
   const s = String(raw || '').toLowerCase().trim();
-  if (s.includes('grunn') || s.includes('intro') || s.includes('fundamental') || s.includes('basics')) return 'grunn';
+  if (s.includes('grunn') || s.includes('intro') || s.includes('fundamental') || s.includes('basics')) return 'basics';
   if (s.includes('erfaren') || s.includes('viderekommende') || s.includes('intermediate')) return 'erfaren';
   // Fra 5.11.2026 heter erfaren-øktene bare «Gi» / «NoGi» (for dem som har
   // trent ca. 6 mnd). Eksakt treff, så «BJJ Damer NoGi» o.l. ikke tagges.
@@ -1428,6 +1428,10 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
   );
   const draftCustomTags = tags.filter(id => !predefinedTagIds.has(id) && !customTagsUsed.includes(id));
 
+  // Forslag mens man skriver: faste temaer + egne tags brukt før.
+  const tagTreff = tagForslag(newTagInput,
+    TL_DATA.tags.map(t => ({ id: t.id, label: t.label })).concat(customTagsUsed.map(id => ({ id, label: id }))), tags);
+
   const buildPayload = () => isPlanned
     ? { date, time, group, trainer, title }
     : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null, ...sparring };
@@ -1644,11 +1648,22 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
                     ))}
                   </div>
                 )}
+                {/* Forslag mens du skriver — kjente tags som ligner */}
+                {tagTreff.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                    {tagTreff.map(k => (
+                      <span key={k.id} className="tag-forslag" onClick={() => { toggleTag(k.id); setNewTagInput(''); }} style={{
+                        padding: '7px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                        background: 'transparent', color: M.ink, border: `1px dashed ${M.ink}`, borderRadius: M.radiusSm || 0,
+                      }}>+ {k.label}</span>
+                    ))}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input value={newTagInput}
                     onChange={(e) => setNewTagInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomTag(); } }}
-                    placeholder="legg til ny tag, f.eks. side-control"
+                    placeholder="legg til tag — skriv, så kommer forslag opp"
                     style={{ ...DFieldStyle(), flex: 1 }}
                   />
                   <button onClick={addCustomTag} disabled={!slugifyTag(newTagInput)} style={{
@@ -2045,7 +2060,7 @@ function ImportOverlay({ existingSessions, onClose, onApply }) {
                             cursor: m.match ? 'not-allowed' : 'pointer',
                           }}>
                           <option value="">nivå —</option>
-                          <option value="grunn">grunn</option>
+                          <option value="basics">basics</option>
                           <option value="erfaren">erfaren</option>
                           <option value="mix">mix</option>
                           <option value="junior">junior</option>
