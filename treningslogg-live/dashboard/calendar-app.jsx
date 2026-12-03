@@ -255,8 +255,9 @@ function calGruppe(raw){
 /* ---------- Hurtigutfylling: flere økter i ett vindu ----------
    Brukes bak «Mangler innhold» (Kalender) og «Uten innhold» (Innhold). Hver økt
    er en rad med tittel, trener, innhold, sparringtid og temaer — alt kan fylles
-   ut uten å åpne et skjema pr. økt. Radene fryses når vinduet åpnes, så en økt
-   ikke hopper bort mens man skriver; foreldren henter ferske tall ved lukking.
+   ut uten å åpne et skjema pr. økt. Utvalget fryses når vinduet åpnes; en økt
+   går ut av lista når den er lagret med innhold (tekst eller temaer), og
+   foreldren henter ferske tall ved lukking.
    Bare feltene som vises her sendes (updateSession fletter med resten). */
 const calRaskFelt = o => ({
   title: o.title || '', trainer: o.trainer || '', content: o.content || '',
@@ -351,7 +352,9 @@ function RaskUtfylling({ tittel, under, okter, ekstra, ekstraNavn, trainers, kje
   const [rader] = React.useState(() => (okter || []).slice());
   const [ekstraRader] = React.useState(() => (ekstra || []).slice());
   const [visEkstra, setVisEkstra] = React.useState(false);
-  const alle = visEkstra ? rader.concat(ekstraRader) : rader;
+  // Økter som er lagret MED innhold går ut av lista, så den krymper mens man jobber.
+  const [fort, setFort] = React.useState({});
+  const alle = (visEkstra ? rader.concat(ekstraRader) : rader).filter(x=>!fort[x.id]);
   const [grunn, setGrunn] = React.useState(() => { const o = {}; rader.concat(ekstraRader).forEach(x => { o[x.id] = calRaskFelt(x); }); return o; });
   const [utkast, setUtkast] = React.useState(grunn);
   const [status, setStatus] = React.useState({});
@@ -365,13 +368,15 @@ function RaskUtfylling({ tittel, under, okter, ekstra, ekstraNavn, trainers, kje
       await DASH_API.updateSession(id, { ...felt, title: felt.title.trim() });
       setGrunn(g=>({ ...g, [id]: felt }));
       setStatus(s=>({ ...s, [id]: 'lagret' }));
+      if(felt.content.trim() || felt.tags.length) setFort(f=>({ ...f, [id]: true }));
     } catch(e){ setStatus(s=>({ ...s, [id]: 'feil: ' + (e.message || 'lagring feilet') })); }
   };
   // Én om gangen — Apps Script tåler dårlig mange samtidige skrivinger.
   const lagreAlle = async () => { for(const x of endrede) await lagre(x.id); };
   const opptatt = Object.keys(status).some(k=>status[k]==='lagrer');
   const lukk = () => { if(endrede.length && !window.confirm(`${endrede.length} ${endrede.length===1?'økt har':'økter har'} endringer som ikke er lagret. Lukke likevel?`)) return; onClose(); };
-  const lagret = Object.keys(status).filter(k=>status[k]==='lagret').length;
+  const antFort = Object.keys(fort).length;
+  const igjen = rader.filter(x=>!fort[x.id]).length;
   return (
     <div className="modal-backdrop" onClick={lukk}>
       <div className="modal rask" onClick={e=>e.stopPropagation()}>
@@ -379,13 +384,13 @@ function RaskUtfylling({ tittel, under, okter, ekstra, ekstraNavn, trainers, kje
           <div>
             <div className="grav-tittel">{tittel}</div>
             <div className="dim" style={{fontSize:12,marginTop:2}}>
-              {rader.length} {rader.length===1?'økt':'økter'}{under ? ' · '+under : ''}. Fyll ut rett i lista — lagre én og én, eller alle nederst.
+              {igjen} {igjen===1?'økt':'økter'} igjen{under ? ' · '+under : ''}. Fyll ut rett i lista — økta går ut av lista når den er lagret med innhold.
             </div>
           </div>
           <button type="button" className="btn ghost sm" aria-label="Lukk" onClick={lukk}>✕</button>
         </div>
         <div className="rask-liste">
-          {alle.length===0 && <div className="dim" style={{padding:'24px 4px',fontSize:13}}>Ingen økter mangler innhold her.</div>}
+          {alle.length===0 && <div className="dim" style={{padding:'24px 4px',fontSize:13}}>{antFort ? 'Ferdig — alle øktene i lista er ført. 🎉' : 'Ingen økter mangler innhold her.'}</div>}
           {alle.map(x=>(
             <RaskRad key={x.id} okt={x} utkast={utkast[x.id]} status={status[x.id]} endret={erEndret(x.id)}
               trainerNames={trainerNames} kjenteTags={kjenteTags}
@@ -398,7 +403,7 @@ function RaskUtfylling({ tittel, under, okter, ekstra, ekstraNavn, trainers, kje
           )}
         </div>
         <div className="rask-bunn">
-          <span className="dim" style={{fontSize:12}}>{lagret>0 ? `${lagret} lagret · ` : ''}{endrede.length ? `${endrede.length} med endringer som ikke er lagret` : 'ingen ulagrede endringer'}</span>
+          <span className="dim" style={{fontSize:12}}>{antFort>0 ? `${antFort} ført og tatt ut av lista · ` : ''}{endrede.length ? `${endrede.length} med endringer som ikke er lagret` : 'ingen ulagrede endringer'}</span>
           <span style={{display:'flex',gap:8}}>
             <button type="button" className="btn ghost" onClick={lukk}>Lukk</button>
             <button type="button" className="btn primary" disabled={!endrede.length || opptatt} onClick={lagreAlle}>{opptatt ? 'Lagrer …' : `Lagre alle${endrede.length ? ' ('+endrede.length+')' : ''}`}</button>
