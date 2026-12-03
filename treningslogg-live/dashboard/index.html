@@ -218,6 +218,12 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
   color:var(--ink-soft); text-align:left; padding:8px 10px; border-radius:6px; cursor:pointer; white-space:nowrap; }
 .rad-meny button:hover { background:var(--bg); color:var(--ink); }
 
+/* lenker i medlemsprofilens kontaktkort (e-post, mobil) */
+.kv-lenke { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Kalender: måned + valgt dag side om side (under hverandre på mobil) */
+.cal-delt { display:grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap:16px; align-items:start; }
+
 /* «Borte over 8 uker» — sammenfoldet liste */
 .td-fold { margin-top:26px; }
 .td-fold > summary { cursor:pointer; font-size:15px; font-weight:700; color:var(--ink); list-style:none;
@@ -307,6 +313,19 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
   .tile { padding: 14px; }
   /* display:block gjør tabellen til en scrollbar boks — siden står i ro */
   .t { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .cal-delt { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  /* «I dag»-radene: fire kolonner får ikke plass på en telefon, og knappene
+     havnet utenfor skjermen. Navnet øverst, så detaljen og knappene under. */
+  .t.td-liste { overflow: visible; }
+  .t.td-liste tbody { display: block; }
+  .t.td-liste tr { display: grid; grid-template-columns: 14px minmax(0,1fr) auto; gap: 4px 8px;
+    align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .t.td-liste tr:last-child { border-bottom: none; }
+  .t.td-liste td { display: block; padding: 0; border: none; width: auto !important; }
+  .t.td-liste td:nth-child(2) { grid-column: 2 / -1; }
+  .t.td-liste td:nth-child(3) { grid-column: 2; text-align: left; white-space: normal !important; font-size: 12px; }
+  .t.td-liste td:nth-child(4) { grid-column: 3; }
+  .t.td-liste tbody tr:hover td { background: transparent; }
   .kstripe { gap: 12px; padding: 12px 14px; }
   .kstripe-felt { flex: 1 1 100%; }
   .okbars { overflow-x: auto; }

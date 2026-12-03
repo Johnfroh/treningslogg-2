@@ -360,6 +360,19 @@ function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Esc lukker det øverste vinduet (dialog eller medlemsprofil) — samme som
+  // å klikke på bakgrunnen. Den innerste ligger sist i dokumentet.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      const lag = document.querySelectorAll('.modal-backdrop, .slideover-backdrop');
+      if (lag.length) { lag[lag.length - 1].click(); return; }
+      setMerAapen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Snapshots brukes av KPI-kortene i Trender. Feiler kallet (eldre backend,
   // arket mangler) blir det en tom liste, og kortene viser «—» i stedet for
   // et tall vi ikke har dekning for.
@@ -426,7 +439,11 @@ function App() {
   // OG konvertering. Gjør den til en tydelig inngang, ikke en boks nederst.
   const unmatched = (live && live.unmatched) ? live.unmatched : 0;
   const gotoReconcile = () => {
-    velgFane('data');
+    // Avstemmingen ligger under Import i Data-fanen — ikke under
+    // Innstillinger, som er det Data åpner på.
+    const ny = { ...hashQ, s: 'import' };
+    setTab('data'); setMerAapen(false); setHashQ(ny);
+    location.hash = '#data?' + qsAv(ny);
     setTimeout(() => { const el = document.getElementById('avstemming'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
   };
   const visibleTabs = TABS.filter(x => x.id !== 'okonomi' || isStyre);
@@ -525,7 +542,7 @@ function App() {
                 forhåndsvalg i rapportbyggeren, ikke to faste knapper. */}
             <DataKnapp members={members} live={live} departed={departed} meta={meta}
               okonomi={okonomi} kpis={kpis} isStyre={isStyre} terskler={terskler}/>
-            <button className="btn ghost sm" onClick={()=>velgFane('data')}
+            <button className="btn ghost sm" aria-label="Innstillinger" onClick={()=>{ const ny = { ...hashQ, s: 'innstillinger' }; setTab('data'); setHashQ(ny); location.hash = '#data?' + qsAv(ny); }}
               title="Innstillinger — terskler, snapshots og hendelser ligger i Data-fanen">⚙</button>
           </div>
         </div>
@@ -538,7 +555,7 @@ function App() {
         {effTab==='innhold' && <Innhold q={hashQ} onEndreQ={endreQ}/>}
         {effTab==='okonomi' && isStyre && <Okonomi kpis={kpis} charts={charts}/>}
         {effTab==='data' && <DataFane kpis={kpis} charts={charts} live={live} meta={meta} isStyre={isStyre}
-          terskler={terskler} brukerStandard={standardTerskler}
+          terskler={terskler} brukerStandard={standardTerskler} q={hashQ} onEndreQ={endreQ}
           checkins={kpis.totals.totalCheckins + liveSince(kpis, live).total}
           okter={kpis.totals.sessionsTracked + liveSessionsSince(kpis, live)}/>}
       </main>

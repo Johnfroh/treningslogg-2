@@ -244,9 +244,21 @@ function MemberProfile({ member, onClose }){
   const minor = !!member.minor; // barn: kun fornavn + belte/oppmøte, ingen bakgrunnsdata
   const edited = actions.isEdited(member.id);
   const promotions = g.history.filter(e=>e.kind==='belte').length;
+  // Den graderingen «Angre siste» fjerner: samme valg som undoLast i
+  // members-store (høyeste rekkefølgenummer som ikke er innmeldingen).
+  const sisteGradering = g.history.filter(e=>e.kind!=='innmelding')
+    .reduce((siste, e) => (!siste || (e._seq||0) >= (siste._seq||0)) ? e : siste, null);
+  // Ett klikk slettet en gradering uten spørsmål. Nå sier vi hva som fjernes.
+  const angreSiste = () => {
+    if(!sisteGradering) return;
+    const hva = `${sisteGradering.belt}${sisteGradering.stripes>0 ? ` · ${sisteGradering.stripes} ${sisteGradering.stripes===1?'stripe':'striper'}` : ''} (${fmtDate(sisteGradering.date)})`;
+    if(window.confirm(`Fjerne siste gradering for ${member.navn}?\n\n${hva}\n\nDette kan ikke angres.`)) actions.undoLast(member.id);
+  };
 
+  // Bare et klikk på selve bakgrunnen lukker profilen. Før boblet klikket fra
+  // graderingsdialogens bakgrunn hit, så «klikk utenfor dialogen» lukket begge.
   return (
-    <div className="slideover-backdrop" onClick={onClose}>
+    <div className="slideover-backdrop" onClick={e=>{ if(e.target===e.currentTarget) onClose(); }}>
       <aside className="slideover" onClick={e=>e.stopPropagation()}>
         <div className="so-top">
           <button className="icon-btn" onClick={onClose} aria-label="Lukk">✕</button>
@@ -290,7 +302,7 @@ function MemberProfile({ member, onClose }){
           <div className="btn-row">
             <button className="btn primary sm" onClick={()=>setDlg('stripe')} disabled={g.current.stripes>=window.maxStripes}>+ Gi stripe</button>
             <button className="btn outline sm" onClick={()=>setDlg('belte')}>Gi nytt belte</button>
-            <button className="btn ghost sm" onClick={()=>actions.undoLast(member.id)} disabled={g.history.length<=1}>Angre siste</button>
+            <button className="btn ghost sm" onClick={angreSiste} disabled={!sisteGradering}>Angre siste</button>
           </div>
           <div className="so-card-h" style={{marginTop:20,marginBottom:10}}>
             <span>Historikk</span>
@@ -352,8 +364,8 @@ function MemberProfile({ member, onClose }){
         <div className="so-card">
           <div className="so-card-h"><span>Kontakt</span></div>
           <dl className="kv">
-            <div><dt>E-post</dt><dd style={{wordBreak:'break-all'}}>{member.epost||'—'}</dd></div>
-            <div><dt>Mobil</dt><dd>{member.mobil||'—'}</dd></div>
+            <div><dt>E-post</dt><dd style={{wordBreak:'break-all'}}>{member.epost ? <a className="kv-lenke" href={'mailto:'+member.epost}>{member.epost}</a> : '—'}</dd></div>
+            <div><dt>Mobil</dt><dd>{member.mobil ? <a className="kv-lenke" href={'tel:'+String(member.mobil).replace(/[^+\d]/g,'')}>{member.mobil}</a> : '—'}</dd></div>
             <div><dt>Adresse</dt><dd>{member.adresse? `${member.adresse}, ${member.postnr} ${member.poststed}`:'—'}</dd></div>
           </dl>
           {member.foresatte && member.foresatte.length>0 && (
