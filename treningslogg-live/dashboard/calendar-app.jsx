@@ -281,6 +281,9 @@ function RaskRad({ okt, utkast, status, endret, trainerNames, kjenteTags, onEndr
   const toggle = t => onEndre({ tags: utkast.tags.includes(t) ? utkast.tags.filter(x=>x!==t) : utkast.tags.concat(t) });
   const leggTil = () => { const s = calSlug(eget); if(s && !utkast.tags.includes(s)) onEndre({ tags: utkast.tags.concat(s) }); setEget(''); };
   const treff = calTagTreff(eget, utkast.tags, kjenteTags);
+  // Ny tag: det som er skrevet finnes ikke blant forslagene og er ikke valgt.
+  const nySlug = calSlug(eget);
+  const kanLages = !!nySlug && !utkast.tags.includes(nySlug) && !treff.includes(nySlug);
   const farge = (window.DASH_GRUPPE_FARGE && DASH_GRUPPE_FARGE[okt.group]) || CAL_GROUP_COLOR[okt.group] || 'var(--muted)';
   const gNavn = (window.DASH_GRUPPE_LABEL && DASH_GRUPPE_LABEL[okt.group]) || okt.group;
   const navn = trainerNames.includes(utkast.trainer) || !utkast.trainer ? trainerNames : trainerNames.concat(utkast.trainer);
@@ -330,11 +333,15 @@ function RaskRad({ okt, utkast, status, endret, trainerNames, kjenteTags, onEndr
               <button key={t} type="button" className="rask-brikke" style={{background:'var(--ink)',color:'#fff',borderColor:'var(--ink)'}} onClick={()=>toggle(t)} title="trykk for å fjerne">{t} ✕</button>
             ))}
           </div>
-          {treff.length>0 && <div className="rask-brikker" style={{marginTop:6}}>
+          {(treff.length>0 || kanLages) && <div className="rask-brikker" style={{marginTop:6}}>
             {treff.map(t=><button key={t} type="button" className="rask-brikke tag-forslag" style={{borderStyle:'dashed'}} onClick={()=>{ toggle(t); setEget(''); }}>+ {calTagNavn(t)}</button>)}
+            {kanLages && <button type="button" className="rask-brikke tag-ny" style={{borderStyle:'dashed',borderColor:'var(--accent)',color:'var(--accent-ink)'}} onClick={leggTil}>+ ny tag: {nySlug}</button>}
           </div>}
-          <input type="text" style={{marginTop:6}} placeholder="eget tema — skriv, så kommer forslag" value={eget}
-            onChange={e=>setEget(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter'){ e.preventDefault(); leggTil(); } }}/>
+          <div style={{display:'flex',gap:6,marginTop:6}}>
+            <input type="text" placeholder="ny tag — skriv, så kommer forslag" value={eget}
+              onChange={e=>setEget(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter'){ e.preventDefault(); leggTil(); } }}/>
+            <button type="button" className="btn outline sm" style={{flex:'none'}} disabled={!nySlug || utkast.tags.includes(nySlug)} onClick={leggTil}>Legg til</button>
+          </div>
         </div>
       </div>
       <div className="rask-fot">
