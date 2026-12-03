@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Bodø JJ — Klubbdashboard</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Dashboard">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
 <meta name="description" content="Klubbdashboard for Bodø Jiu Jitsu">
 <meta name="theme-color" content="#F4F3FB">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -354,6 +359,13 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 
 /* bunnmeny — kun mobil */
 .bunnmeny { display:none; }
+.status-knapp, .kun-mobil { display:none; }
+.topbar-status { display:contents; }
+.status-knapp { position:relative; }
+.status-prikk { position:absolute; top:5px; right:5px; width:7px; height:7px; border-radius:50%; background:var(--coral); }
+.kstripe-sammendrag { appearance:none; border:0; background:transparent; font:inherit; width:100%; display:flex; justify-content:space-between;
+  align-items:center; gap:12px; padding:0; font-size:13.5px; font-weight:600; color:var(--ink); text-align:left; cursor:pointer; }
+.kstripe-endre { flex:none; font-size:12px; color:var(--accent-ink); }
 .mer-ark { display:none; }
 
 @media (max-width: 1080px) {
@@ -371,10 +383,21 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 @media (max-width: 760px) {
   .app { grid-template-columns: 1fr; padding: 12px 12px 0; gap: 0; overflow-x: hidden; }
   .sidebar { display: none; }
-  .main { padding: 4px 0 84px; }
-  .topbar { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .topbar-pills { flex-wrap: wrap; }
-  .h1 { font-size: 22px; }
+  .main { padding: 4px 0 calc(104px + env(safe-area-inset-bottom, 0px)); }
+  /* Topplinja er én rad: tittel, søk og «⋯». Statusmerkene åpnes med «⋯». */
+  .topbar { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .topbar-tittel { flex: none; }
+  .crumbs, .h1 small, .skjul-mobil { display: none; }
+  .h1 { font-size: 21px; margin: 0; }
+  .topbar-pills { flex: 1 1 0; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .status-knapp { display: inline-flex; flex: none; font-size: 18px; line-height: 1; padding: 8px 10px; }
+  .kun-mobil { display: inline-flex; }
+  .topbar-status { display: none; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-start; }
+  .topbar-status.aapen { display: flex; }
+  .kstripe.kstripe-fold { padding: 11px 14px; margin-bottom: 12px; }
+  .kstripe.kstripe-en { padding: 8px 14px; margin-bottom: 12px; }
+  .kstripe-en .kstripe-felt { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .kstripe-en select { flex: 0 1 62%; min-width: 0; }
   .grid-4, .grid-5, .grid-3, .grid-2, .grid-2-1, .grid-1-2 { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .grid-3 > *:nth-child(3), .grid-2-1 > *, .grid-1-2 > * { grid-column: span 2; }
   .grid-3 > *:nth-child(3) { grid-column: span 2; }
@@ -383,7 +406,7 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
   /* display:block gjør tabellen til en scrollbar boks — siden står i ro */
   .t { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .cal-delt { grid-template-columns: minmax(0,1fr); gap: 10px; }
-  .msok { flex: 1 1 100%; order: -1; }
+  .msok { flex: 1 1 0; min-width: 0; }
   .msok input { width: 100%; font-size: 16px; padding: 9px 12px 9px 34px; }  /* 16 px: iOS zoomer ellers inn */
   .msok-liste { right: 0; max-width: none; }
   /* «I dag»-radene: fire kolonner får ikke plass på en telefon, og knappene
@@ -445,22 +468,27 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
   .kstripe-felt { flex: 1 1 100%; }
   .okbars { overflow-x: auto; }
   .bunnmeny {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
-    background: var(--card); border-top: 1px solid var(--line);
-    box-shadow: 0 -2px 14px rgba(60,50,110,.08);
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    display: flex; position: fixed; z-index: 90; gap: 2px;
+    left: calc(12px + env(safe-area-inset-left, 0px)); right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    background: rgba(255,255,255,.9); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border: 1px solid var(--line); border-radius: 24px;
+    box-shadow: 0 10px 30px rgba(60,50,110,.18);
+    padding: 6px; transition: transform .28s ease, opacity .28s ease;
   }
+  .bunnmeny.skjult { transform: translateY(calc(100% + 30px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
   .bunnmeny button {
     flex: 1; appearance: none; border: 0; background: transparent; font: inherit;
-    font-size: 11px; font-weight: 600; color: var(--muted); padding: 8px 2px;
-    border-radius: var(--r-sm); cursor: pointer; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-size: 11px; font-weight: 600; color: var(--muted); padding: 7px 2px 6px;
+    border-radius: 18px; cursor: pointer; min-width: 0;
   }
+  .bunnmeny button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bunnmeny button.active { color: var(--accent-ink); background: var(--accent-bg); }
   .mer-ark { display: block; position: fixed; inset: 0; z-index: 91; background: rgba(35,33,54,.42); }
   .mer-liste {
     position: absolute; left: 0; right: 0; bottom: 0; background: var(--card);
-    border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 14px 14px calc(70px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 14px 14px calc(96px + env(safe-area-inset-bottom, 0px));
     display: flex; flex-direction: column; gap: 4px;
   }
   .mer-liste button {

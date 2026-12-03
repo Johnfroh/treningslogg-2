@@ -309,6 +309,7 @@ function App() {
   // Står det en gruppe i lenka, vinner den.
   const [hashQ, setHashQ] = useState(() => ({ ...lagretGruppe(), ...hashDeler().q }));
   const [merAapen, setMerAapen] = useState(false);
+  const [statusAapen, setStatusAapen] = useState(false);
   // Forklaringen til et merke i topplinja (ferskhet, terskler …). Lå i
   // «hold musa over»-tekst, som ikke finnes på mobil — nå vises den ved trykk.
   const [merkeTips, setMerkeTips] = useState(null);
@@ -473,12 +474,19 @@ function App() {
       </aside>
       <main className="main">
         <div className="topbar">
-          <div>
+          <div className="topbar-tittel">
             <div className="crumbs">dashboard / <span className="cur">{tabLabel}</span></div>
             <h1 className="h1">{tabLabel} <small>oppdatert {fmtDateTime(lastUpdated)}</small></h1>
           </div>
           <div className="topbar-pills">
             <MedlemSok members={members} onVelg={memberOpen.open}/>
+            {/* Mobil: statusmerkene ligger bak denne knappen, så førsteskjermen går til innholdet. */}
+            <button type="button" className="btn ghost sm status-knapp" aria-expanded={statusAapen}
+              aria-label="Status og verktøy" onClick={()=>setStatusAapen(v=>!v)}>
+              ⋯{isStyre && unmatched>0 && <span className="status-prikk"/>}
+            </button>
+            <div className={'topbar-status' + (statusAapen ? ' aapen' : '')}>
+            <span className="pill kun-mobil">oppdatert {fmtDateTime(lastUpdated)}</span>
             {isStyre && unmatched>0 && (
               <button className="pill" onClick={gotoReconcile}
                 title={'Oppmøte-navn som ikke er koblet til medlemsregisteret. '
@@ -534,6 +542,7 @@ function App() {
               okonomi={okonomi} kpis={kpis} isStyre={isStyre} terskler={terskler}/>
             <button className="btn ghost sm" aria-label="Innstillinger" onClick={()=>{ const ny = { ...hashQ, s: 'innstillinger' }; setTab('data'); setHashQ(ny); location.hash = '#data?' + qsAv(ny); }}
               title="Innstillinger — terskler, snapshots og hendelser ligger i Data-fanen">⚙</button>
+            </div>
           </div>
         </div>
         {merkeTips && (
@@ -892,7 +901,7 @@ function Innhold({ q, onEndreQ }){
   return (
     <div>
       {stripe}
-      <div className="dim" style={{fontSize:11.5, margin:'2px 2px 14px', lineHeight:1.6}}>
+      <div className="dim skjul-mobil" style={{fontSize:11.5, margin:'2px 2px 14px', lineHeight:1.6}}>
         Viser <strong>{r.navn}</strong>{r.fra ? ` (${r.fra} → ${r.til})` : ''} for {gNavn}. Perioden går fram til i dag.
       </div>
       <div className="grid-4">
@@ -1229,10 +1238,42 @@ function OmDataene({ kpis, live, meta, isStyre, checkins, okter, apen }) {
 
 // Bunnmeny for mobil. Sidefeltet er skjult under 760 px (se index.html), og
 // fire faner + «Mer» dekker det man faktisk bytter mellom på telefon.
+// Enkle strekikoner til bunnmenyen (24×24, arver tekstfargen).
+const MENY_IKON = {
+  idag: <><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/></>,
+  trender: <><path d="M4 18.5h16"/><path d="M5.5 15l4-4.5 3.5 3 5.5-7"/></>,
+  register: <><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.7-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M16.5 14.2c2.2.2 3.6 1.7 4 4.3"/></>,
+  kalender: <><rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></>,
+  mer: <><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></>,
+};
+function MenyIkon({ id }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{MENY_IKON[id] || MENY_IKON.mer}</svg>
+  );
+}
+
+// Mobilmenyen: en flytende linje over hjem-streken. Den trekker seg unna når
+// man ruller nedover (mer plass til innholdet) og kommer tilbake straks man
+// ruller opp eller når bunnen.
 function BunnMeny({ tabs, aktiv, onVelg, merAapen, onMer }) {
   const faste = MOBIL_FANER.map(id => tabs.find(t => t.id === id)).filter(Boolean);
   const resten = tabs.filter(t => MOBIL_FANER.indexOf(t.id) === -1);
   const iMer = resten.some(t => t.id === aktiv);
+  const [skjult, setSkjult] = useState(false);
+  useEffect(() => {
+    let forrige = window.scrollY;
+    const paaRull = () => {
+      const y = window.scrollY;
+      const bunn = y + window.innerHeight >= document.documentElement.scrollHeight - 40;
+      if (y < 80 || bunn || y < forrige - 6) setSkjult(false);
+      else if (y > forrige + 6) setSkjult(true);
+      forrige = y;
+    };
+    window.addEventListener('scroll', paaRull, { passive: true });
+    return () => window.removeEventListener('scroll', paaRull);
+  }, []);
+  useEffect(() => { setSkjult(false); }, [aktiv]);
   return (
     <>
       {merAapen && (
@@ -1244,11 +1285,12 @@ function BunnMeny({ tabs, aktiv, onVelg, merAapen, onMer }) {
           </div>
         </div>
       )}
-      <nav className="bunnmeny">
+      <nav className={'bunnmeny' + (skjult && !merAapen ? ' skjult' : '')} aria-label="Faner">
         {faste.map(t => (
-          <button key={t.id} className={aktiv === t.id ? 'active' : ''} onClick={() => onVelg(t.id)}>{t.label}</button>
+          <button key={t.id} className={aktiv === t.id ? 'active' : ''} aria-current={aktiv === t.id ? 'page' : undefined}
+            onClick={() => onVelg(t.id)}><MenyIkon id={t.id}/><span>{t.label}</span></button>
         ))}
-        <button className={iMer || merAapen ? 'active' : ''} onClick={onMer}>Mer</button>
+        <button className={iMer || merAapen ? 'active' : ''} aria-expanded={merAapen} onClick={onMer}><MenyIkon id="mer"/><span>Mer</span></button>
       </nav>
     </>
   );
