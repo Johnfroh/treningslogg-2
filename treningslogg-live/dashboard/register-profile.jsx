@@ -2,22 +2,12 @@
    Uses window globals from belt-system.jsx and members-store.jsx. */
 const { useState: useStateP } = React;
 
-// Standardlista fra før trenerlista fantes i Sheets. Brukes for navn som
-// ennå ikke står i trainers-arket (se trenerOversikt).
-const INSTRUKTORER = ['Frank R. Dahl','John-Anders Frøhlich','Magnus Andersen','Andreas Høier'];
-// Felles trenerliste = trainers-arket + standardnavn som ikke står der ennå.
-// Et standardnavn er aktivt (vises i kalenderen) bare når arket er tomt —
-// det er slik kalenderen faller tilbake i dag — og graderer alltid.
-// graderere: standardrekkefølgen først (første er forvalgt), så resten alfabetisk.
+// Felles trenerliste = trainers-arket (Data → Innstillinger → Trenere).
+// Ingen navn står i koden. graderere: alfabetisk, første er forvalgt.
 function trenerOversikt(trenere){
-  const ark = Array.isArray(trenere) ? trenere : [];
-  const norm = s => String(s || '').trim().toLowerCase();
-  const std = INSTRUKTORER.filter(n => !ark.some(t => norm(t.name) === norm(n)))
-    .map(n => ({ id:'', name:n, active: ark.length === 0, graderer:true, standard:true }));
-  const alle = ark.concat(std).sort((a, b) => a.name.localeCompare(b.name, 'nb'));
-  const g = alle.filter(t => t.graderer).map(t => t.name);
-  const rang = n => { const i = INSTRUKTORER.findIndex(x => norm(x) === norm(n)); return i < 0 ? 99 : i; };
-  return { alle, std, graderere: g.sort((a, b) => rang(a) - rang(b) || a.localeCompare(b, 'nb')) };
+  const alle = (Array.isArray(trenere) ? trenere : []).slice()
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'nb'));
+  return { alle, graderere: alle.filter(t => t.graderer).map(t => t.name) };
 }
 const ANNEN_GRADERER = '__annen__';
 // Lokal dato, ikke toISOString(): UTC-datoen er «i går» før kl. 01/02 norsk tid.
@@ -390,4 +380,4 @@ function MemberProfile({ member, onClose }){
   );
 }
 
-Object.assign(window, { GradeDialog, MemberProfile, Timeline, Stepper, fmtDate, tenure, initials, INSTRUKTORER, trenerOversikt });
+Object.assign(window, { GradeDialog, MemberProfile, Timeline, Stepper, fmtDate, tenure, initials, trenerOversikt });

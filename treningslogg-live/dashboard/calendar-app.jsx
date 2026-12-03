@@ -36,7 +36,7 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
   const [err, setErr] = useCs('');
   const [confirmDel, setConfirmDel] = useCs(false);
 
-  const trainerNames = (trainers && trainers.length ? trainers.filter(t=>t.active!==false).map(t=>t.name) : (window.INSTRUKTORER||[]));
+  const trainerNames = (trainers || []).filter(t=>t.active!==false).map(t=>t.name);
 
   function toggleTag(t){ setTags(ts => ts.includes(t) ? ts.filter(x=>x!==t) : ts.concat(t)); }
   function addCustom(){ const s = calSlug(custom); if(s && !tags.includes(s)) setTags(ts=>ts.concat(s)); setCustom(''); }

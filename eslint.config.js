@@ -172,7 +172,7 @@ module.exports = [
         // register-profile.jsx
         GradeDialog: 'readonly', MemberProfile: 'readonly', Timeline: 'readonly',
         Stepper: 'readonly', fmtDate: 'readonly', tenure: 'readonly',
-        initials: 'readonly', INSTRUKTORER: 'readonly', trenerOversikt: 'readonly', todayP: 'readonly',
+        initials: 'readonly', trenerOversikt: 'readonly', todayP: 'readonly',
         // register-app.jsx
         Register: 'readonly',
         // calendar-app.jsx

@@ -512,6 +512,23 @@ function SemesterOverlay({ entries, naaKey }) {
 }
 
 /* ---------- Fanen ---------- */
+// Seksjonene i Trender, i rekkefølgen de står — brukes av hopp-lenkene øverst.
+const TR_SEKSJONER = [['tr-puls', 'Oppmøte'], ['tr-semester', 'Semester'], ['tr-gruppe', 'Grupper'],
+  ['tr-kategori', 'Kategorier'], ['tr-topp', 'Toppliste'], ['tr-medlem', 'Per medlem'],
+  ['tr-kohort', 'Kohort'], ['tr-funnel', 'Konvertering']];
+
+// De nederste seksjonene er sammenfoldet til de trengs. Innholdet tegnes
+// først når seksjonen åpnes, så siden blir kortere og raskere å tegne.
+function TrFold({ id, tittel, meta, children }) {
+  const [aapen, setAapen] = React.useState(false);
+  return (
+    <details id={id} className="tr-fold" open={aapen} onToggle={e => setAapen(e.currentTarget.open)} style={{ scrollMarginTop: 80 }}>
+      <summary className="section-h"><span className="tr-fold-t">{tittel}</span><span className="meta">{meta}</span></summary>
+      {aapen && children}
+    </details>
+  );
+}
+
 function Trender({ kpis, charts, live, members, events, snapshots, departed, kategoriBytter, q, onEndreQ }) {
   const gruppe = q.g || 'alle';
   // Periodene slutter på siste hele uke med oppmøtedata — se periodeRange.
@@ -590,9 +607,12 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
   const kalenderForrige = isoPluss(isoMandag(isoLokal(new Date())), -7);
   const dataForsinket = sisteUke < kalenderForrige;
 
+  // Sammenfoldede seksjoner åpnes før vi ruller dit.
   const til = (id) => () => {
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!el) return;
+    if (el.tagName === 'DETAILS') el.open = true;
+    setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
 
   const gruppeNavn = gruppe === 'alle' ? 'alle grupper' : (DASH_GRUPPE_LABEL[gruppe] || gruppe);
@@ -610,6 +630,11 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
         {dataForsinket && <strong style={{ color: 'var(--coral-ink)' }}>{' '}Oppmøte er bare registrert til og med {fmtDate(oppmoteTil(live))}, så periodene slutter der.</strong>}
         {kunSheets && ' Gruppefiltrering finnes bare for økter som ligger i Sheets (logget i appen eller importert) — Spond-historikken er gruppert på klassenavn, ikke gruppe. Innmeldinger og konvertering gjelder alltid hele klubben.'}
       </div>
+
+      <nav className="tr-hopp" aria-label="Hopp til seksjon">
+        <span className="dim">Hopp til:</span>
+        {TR_SEKSJONER.map(([id, navn]) => <button key={id} type="button" className="chip" onClick={til(id)}>{navn}</button>)}
+      </nav>
 
       <div className="grid-5">
         {kunSheets ? (
@@ -676,7 +701,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
         ) : <div className="dim" style={{ fontSize: 12 }}>Ingen oppmøte registrert i perioden for {gruppeNavn}.</div>}
       </Tile>
 
-      <div className="section-h">Semester mot semester<span className="meta">oppmøte pr. semesteruke · hele grunnlaget</span></div>
+      <div className="section-h" id="tr-semester" style={{ scrollMarginTop: 80 }}>Semester mot semester<span className="meta">oppmøte pr. semesteruke · hele grunnlaget</span></div>
       <Tile title="Semester mot semester" corner="uke 1 → N">
         <SemesterOverlay entries={ukeserie(kpis, live, periodeRange('alt', sisteUke), gruppe)}
           naaKey={periodeRange('semester', sisteUke).semKey} />
@@ -711,7 +736,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
         })()}
       </Tile>
 
-      <div className="section-h">Trend per medlemskategori<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ''}</span></div>
+      <div className="section-h" id="tr-kategori" style={{ scrollMarginTop: 80 }}>Trend per medlemskategori<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ''}</span></div>
       <TrendPerGruppe kat={katU} uker={uker} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra} />
 
       <div className="section-h" id="tr-topp" style={{ scrollMarginTop: 80 }}>Mest dedikerte
@@ -727,16 +752,17 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
         )}
       </Tile>
 
-      <div className="section-h">Trend per medlem<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ' · siste 4 uker mot forrige 4'}</span></div>
-      <TrendPerMedlem mu={mu} members={members} uker={uker} r={r} rc={rc} />
+      <TrFold id="tr-medlem" tittel="Trend per medlem" meta={`${r.navn} · ${gruppeNavn}${rc ? ` · mot ${rc.navn}` : ' · siste 4 uker mot forrige 4'}`}>
+        <TrendPerMedlem mu={mu} members={members} uker={uker} r={r} rc={rc} />
+      </TrFold>
 
-      <div className="section-h" id="tr-kohort" style={{ scrollMarginTop: 80 }}>Kohort-retention
-        <span className="meta">hele medlemshistorikken · følger ikke filteret</span></div>
-      <KohortSeksjon kpis={kpis} charts={charts} departed={departed} />
+      <TrFold id="tr-kohort" tittel="Kohort-retention" meta="hele medlemshistorikken · følger ikke filteret">
+        <KohortSeksjon kpis={kpis} charts={charts} departed={departed} />
+      </TrFold>
 
-      <div className="section-h" id="tr-funnel" style={{ scrollMarginTop: 80 }}>Konverteringsfunnel
-        <span className="meta">innmeldt {r.navn} · hva har skjedd siden · gjelder hele klubben</span></div>
-      <Funnel na={introNa} forrige={introFor} r={r} rc={rc} konv={konv} />
+      <TrFold id="tr-funnel" tittel="Konverteringsfunnel" meta={`innmeldt ${r.navn} · hva har skjedd siden · gjelder hele klubben`}>
+        <Funnel na={introNa} forrige={introFor} r={r} rc={rc} konv={konv} />
+      </TrFold>
     </div>
   );
 }

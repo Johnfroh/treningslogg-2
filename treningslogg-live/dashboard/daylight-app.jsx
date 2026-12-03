@@ -1138,8 +1138,8 @@ function TrendPerMedlem({ mu, members, uker, r, rc }){
   const moverRow = (x) => (
     <div key={x.id} style={{display:'flex', justifyContent:'space-between', alignItems:'baseline', gap:8, padding:'6px 0', borderBottom:'1px solid var(--border)', fontSize:12.5, cursor:'pointer'}}
       onClick={()=>setSelId(x.id)} title="Vis trend for medlemmet">
-      <span><MemberLink id={x.id}><strong>{x.navn}</strong></MemberLink>{x.kategori && <span className="dim" style={{marginLeft:6, fontSize:11}}>{x.kategori}</span>}</span>
-      <span style={{whiteSpace:'nowrap'}}><span className="dim" style={{marginRight:8}}>{x.for} → {x.na}</span><TrendDelta now={x.na} prev={x.for}/></span>
+      <span style={{minWidth:0, overflowWrap:'anywhere'}}><MemberLink id={x.id}><strong>{x.navn}</strong></MemberLink>{x.kategori && <span className="dim" style={{marginLeft:6, fontSize:11}}>{x.kategori}</span>}</span>
+      <span style={{whiteSpace:'nowrap', flex:'none'}}><span className="dim" style={{marginRight:8}}>{x.for} → {x.na}</span><TrendDelta now={x.na} prev={x.for}/></span>
     </div>
   );
   return (
@@ -1158,7 +1158,7 @@ function TrendPerMedlem({ mu, members, uker, r, rc }){
           labelAccessor={(d,i)=>ukeEtikett(uker[i])} showAxis/>
       </Tile>
       {(opp.length>0 || ned.length>0) && (
-        <div className="grid-2" style={{marginTop:16}}>
+        <div className="grid-2 tr-movers" style={{marginTop:16}}>
           <Tile title="Størst fremgang" corner={hjorne}>
             {opp.length ? opp.map(moverRow) : <div className="dim" style={{fontSize:12}}>Ingen med fremgang i perioden.</div>}
           </Tile>
