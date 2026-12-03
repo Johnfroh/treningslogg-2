@@ -39,6 +39,8 @@ function igUkenr(mandag) {
 // se så langt tilbake som det finnes data, kartet viser de siste 12 ukene.
 function TemaUkekart({ okter }) {
   const smal = useSmal();
+  // Klikk på en rute: øktene bak (tema + uke).
+  const [valgt, setValgt] = React.useState(null);
   const uker = mandagerTil(IG_UKER, isoMandag(isoLokal(new Date())));
   const ukeIdx = {}; uker.forEach((u, i) => { ukeIdx[u] = i; });
   const celler = {}, sist = {};
@@ -67,6 +69,8 @@ function TemaUkekart({ okter }) {
         <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{igEtikett(k)}</span>
         {celler[k].map((n, i) => (
           <div key={i} title={`${igEtikett(k)} · uke ${igUkenr(uker[i])}: ${n} ${n === 1 ? 'økt' : 'økter'}`}
+            className={'ig-celle' + (n > 0 ? ' klikkbar' : '')} role={n > 0 ? 'button' : undefined}
+            onClick={n > 0 ? () => setValgt({ k, uke: uker[i] }) : undefined}
             style={{ height: smal ? 18 : 22, borderRadius: 5, background: IG_TRINN[Math.min(3, n)] }} />
         ))}
         <span style={{ fontSize: 12, textAlign: 'right', whiteSpace: 'nowrap', paddingLeft: 6,
@@ -80,6 +84,11 @@ function TemaUkekart({ okter }) {
   const gruppeH = (t) => (
     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--muted)', fontWeight: 700, margin: '12px 0 4px' }}>{t}</div>
   );
+  const valgtOkter = valgt ? (okter || []).filter(o => isoMandag(o.date) === valgt.uke && (o.tags || []).indexOf(valgt.k) >= 0)
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
+    .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
+      sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
+      verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' })) : [];
   return (
     <Tile>
       <div style={{ display: 'grid', gridTemplateColumns: `${kol} repeat(${IG_UKER}, 1fr) ${sistKol}`, gap: 3 }}>
@@ -101,6 +110,10 @@ function TemaUkekart({ okter }) {
         ))}
         <span>· ukenummer øverst · ⚑ = ikke trent på over {Math.round(IG_VARSEL_DAGER / 7)} uker · lengst siden øverst</span>
       </div>
+      <div className="grav-hint">Trykk på en farget rute for å se øktene bak.</div>
+      {valgt && <GravListe tittel={`${igEtikett(valgt.k)} · uke ${igUkenr(valgt.uke)}`}
+        under={`${valgtOkter.length} ${valgtOkter.length === 1 ? 'økt' : 'økter'} med dette temaet`}
+        seksjoner={[{ navn: 'Økter', rader: valgtOkter }]} onClose={() => setValgt(null)} />}
     </Tile>
   );
 }
