@@ -94,52 +94,84 @@ function MembersProvider({ children }) {
   // import mot et tomt register ville gjort alle til «nye» med hvitt belte.
   // Importen sperres så lenge denne er satt.
   const [loadError, setLoadError] = React.useState('');
+  // Historiske nøkkeltall (dash_historikk) og ukes-snapshots. Kom før fra
+  // egne kall i App; nå følger de åpningssvaret. { _feil } = kunne ikke hentes.
+  const [historikk, setHistorikk] = React.useState(null);
+  const [snapshots, setSnapshots] = React.useState(null);
+  // false mens skjermen viser tall husket fra forrige lasting (sessionStorage)
+  // og de ferske ennå ikke er kommet. Import sperres så lenge — en import
+  // mot et utdatert register kan gi feil avgang.
+  const [fersk, setFersk] = React.useState(false);
+  const harData = React.useRef(false);
+
+  // Legg et åpningssvar (ferskt eller husket) inn i state.
+  const bruk = React.useCallback((who, raa, months) => {
+    const b = DASH_API.tolkBoot(raa);
+    setAccess(who);
+    setMembers(b.dash.members);
+    setMeta(b.dash.meta || {});
+    setLive(b.dash.live || null);
+    setDeparted(b.dash.departed || null);
+    setKategoriBytter(b.dash.kategoriBytter || null);
+    setTrenere(b.dash.trenere || null);
+    setOkonomi({ months, keys: Object.keys(months).sort() });
+    setSettings(b.settings);
+    setEvents(b.events);
+    setFollowup(b.followup);
+    setSnapshots(b.snapshots);
+    setHistorikk(b.kpis || { _feil: 'fant ingen historiske tall i Sheets (arket dash_historikk er tomt)' });
+    harData.current = true;
+  }, []);
 
   const reload = React.useCallback(() => {
     setLoading(true);
-    // Robust mot at en gammel cachet api.js mangler fetchWhoami: bruk
-    // Promise.resolve(...) så et synkront kast blir en avvist promise som
-    // .catch tar — da svartlegges aldri hele appen.
-    const whoamiP = Promise.resolve().then(() =>
-      (DASH_API.fetchWhoami ? DASH_API.fetchWhoami() : { email: null, isStyre: false }));
-    return whoamiP.then(who => {
-      setAccess(who);
-      // De fire nye handlingene finnes ikke i eldre Code.gs-deployer. Et kall
-      // som feiler skal ikke ta med seg resten av dashboardet i fallet, så de
-      // får hver sin fallback-verdi.
-      const valgfri = (fn, ellers) => Promise.resolve()
-        .then(() => (typeof fn === 'function' ? fn() : ellers))
-        .catch(() => ellers);
-      return Promise.all([
-        DASH_API.fetchDash(),
-        who.isStyre && DASH_API.fetchOkonomi ? DASH_API.fetchOkonomi().catch(() => ({})) : Promise.resolve({}),
-        valgfri(DASH_API.fetchSettings, null),
-        valgfri(DASH_API.fetchEvents, []),
-        valgfri(DASH_API.fetchFollowup, []),
-      ]).then(([dash, months, innst, hendelser, oppfolging]) => {
-        setMembers(dash.members);
-        setMeta(dash.meta || {});
-        setLive(dash.live || null);
-        setDeparted(dash.departed || null);
-        setKategoriBytter(dash.kategoriBytter || null);
-        setTrenere(dash.trenere || null);
-        setOkonomi({ months, keys: Object.keys(months).sort() });
-        setSettings(innst);
-        setEvents(hendelser || []);
-        setFollowup(oppfolging || []);
-        setLoadError('');
-      });
+    // Hvem-er-jeg, åpningssvaret og økonomi hentes samtidig. Før ventet alt
+    // på hvem-er-jeg, og så gikk det fem kall til Apps Script; nå er det ett
+    // (pluss økonomi for styret, via den skjermede ruta).
+    // Første gang brukes hentingen api.js startet da siden ble lastet.
+    const t = (typeof DASH_API.taTidlig === 'function' && DASH_API.taTidlig()) || null;
+    const whoamiP = t ? t.whoP : Promise.resolve().then(() => DASH_API.fetchWhoami());
+    const bootP = t ? t.bootP : Promise.resolve().then(() => DASH_API.fetchBoot());
+    const okP = t ? t.okP : whoamiP.then(who => (who.isStyre ? DASH_API.fetchOkonomi().catch(() => ({})) : {}));
+    return Promise.all([whoamiP, bootP, okP]).then(([who, raa, months]) => {
+      bruk(who, raa, months);
+      setFersk(true);
+      setLoadError('');
+      DASH_API.skrivOkt({ who, raa, months });
     })
       .catch(e => {
         console.warn('[dashboard] kunne ikke laste data:', e.message);
         setLoadError(e.message || 'ukjent feil');
+        // Står det allerede tall på skjermen (husket eller fra forrige
+        // lasting), blir de stående — merket som ikke oppdatert.
+        if (harData.current) return;
         setMembers([]);
         setOkonomi({ months: {}, keys: [] });
+        setHistorikk({ _feil: e.message || 'ukjent feil' });
+        setSnapshots([]);
       })
       .then(() => setLoading(false));
-  }, []);
+  }, [bruk]);
 
-  React.useEffect(() => { reload(); }, [reload]);
+  // Ved åpning: vis tallene fra forrige lasting i denne fanen med en gang
+  // (hvis de finnes), og hent ferske i bakgrunnen.
+  React.useEffect(() => {
+    const lagret = typeof DASH_API.lesOkt === 'function' ? DASH_API.lesOkt() : null;
+    if (lagret) {
+      try { bruk(lagret.who || { email: null, isStyre: false, configured: false }, lagret.raa, lagret.months || {}); }
+      catch (e) { harData.current = false; }
+    }
+    reload();
+  }, [reload, bruk]);
+
+  // Etter kobling av oppmøte-navn: én oppfriskning litt etter SISTE kobling,
+  // ikke én pr. navn. Før lastet hele dashboardet på nytt mellom hvert navn.
+  const oppfriskTimer = React.useRef(null);
+  const oppfriskSnart = React.useCallback(() => {
+    clearTimeout(oppfriskTimer.current);
+    oppfriskTimer.current = setTimeout(() => { reload(); }, 4000);
+  }, [reload]);
+  React.useEffect(() => () => clearTimeout(oppfriskTimer.current), []);
 
   const byId = React.useMemo(() => {
     const map = {};
@@ -256,6 +288,7 @@ function MembersProvider({ children }) {
       if (loadError || !Array.isArray(members)) {
         return Promise.reject(new Error('Registeret er ikke lastet — last siden på nytt før du importerer.'));
       }
+      if (!fersk) return Promise.reject(new Error('Tallene oppdateres fortsatt — vent noen sekunder og prøv igjen.'));
       svar = svar || {};
       const cur = members;
       const koblinger = {};
@@ -298,8 +331,8 @@ function MembersProvider({ children }) {
     // ---- oppmøte-avstemming (identitetsbro) ----
     reconcileAttendance() { return DASH_API.reconcileAttendance().then(r => reload().then(() => r)); },
     unmatchedAttendance() { return DASH_API.unmatchedAttendance(); },
-    assignMember(name, memberId) { return DASH_API.assignMember(name, memberId).then(r => reload().then(() => r)); },
-    ignoreName(name, on) { return DASH_API.ignoreName(name, on).then(r => reload().then(() => r)); },
+    assignMember(name, memberId) { return DASH_API.assignMember(name, memberId).then(r => { oppfriskSnart(); return r; }); },
+    ignoreName(name, on) { return DASH_API.ignoreName(name, on).then(r => { oppfriskSnart(); return r; }); },
     importWeekAttendance(events) { return DASH_API.importWeekAttendance(events).then(r => reload().then(() => r)); },
     fetchThemes() { return DASH_API.fetchThemes(); },
 
@@ -342,6 +375,7 @@ function MembersProvider({ children }) {
       if (loadError || !Array.isArray(members)) {
         return Promise.reject(new Error('Registeret er ikke lastet — last siden på nytt før du importerer.'));
       }
+      if (!fersk) return Promise.reject(new Error('Tallene oppdateres fortsatt — vent noen sekunder og prøv igjen.'));
       return krevApi('importUtmeldinger')
         .then(() => DASH_API.importUtmeldinger(personer))
         .then(svar => reload().then(() => svar || {}));
@@ -367,7 +401,7 @@ function MembersProvider({ children }) {
   };
 
   return React.createElement(MembersCtx.Provider, { value: { members, byId, actions, okonomi, okonomiActions, meta, live, departed, kategoriBytter, trenere, access, loading, loadError,
-      settings, events, followup } }, children);
+      settings, events, followup, historikk, snapshots, fersk } }, children);
 }
 
 function useMembers() { return useContext(MembersCtx); }

@@ -12,12 +12,17 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700&family=Figtree:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <style>
-#__tl_boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: #F4F3FB; color: #6B6782; font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  font-size: 12px; letter-spacing: 0.16em; z-index: 9999; }
+/* Lasteskjerm: samme ramme som appen, med grå plassholdere. Står til React
+   har tegnet (App skjuler den), og er lik <Skjelett/> i daylight-app.jsx. */
+#__tl_boot { position: fixed; inset: 0; overflow: hidden; background: #F4F3FB; z-index: 9999; }
 #__tl_boot.hidden { display: none; }
+.skj { border-radius: var(--r-md); background: linear-gradient(90deg, #E9E7F3 25%, #F1EFF8 50%, #E9E7F3 75%);
+  background-size: 200% 100%; animation: skj 1.4s ease-in-out infinite; }
+@keyframes skj { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.pill .sw.blinker { animation: pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .skj, .pill .sw.blinker { animation: none; } }
 :root {
   --font: 'Plus Jakarta Sans', system-ui, sans-serif;
   --rscale: 1;
@@ -591,7 +596,29 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 </style>
 </head>
 <body>
-<div id="__tl_boot">laster …</div>
+<div id="__tl_boot" role="status" aria-label="Laster dashboardet">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">BJJ</div>
+        <div><div class="brand-title">bodø jiu jitsu</div><div class="brand-meta">klubbpanel · sia 2016</div></div>
+      </div>
+      <div class="nav">
+        <button disabled><span class="dot"></span>I dag</button>
+        <button disabled><span class="dot"></span>Trender</button>
+        <button disabled><span class="dot"></span>Medlemmer</button>
+        <button disabled><span class="dot"></span>Kalender</button>
+        <button disabled><span class="dot"></span>Innhold</button>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="topbar"><div><div class="crumbs">dashboard</div><h1 class="h1">Henter tall …</h1></div></div>
+      <div class="grid-4"><div class="skj" style="height:124px"></div><div class="skj" style="height:124px"></div><div class="skj" style="height:124px"></div><div class="skj" style="height:124px"></div></div>
+      <div class="skj" style="height:260px;margin-top:30px"></div>
+      <div class="skj" style="height:180px;margin-top:16px"></div>
+    </main>
+  </div>
+</div>
 <div id="root"></div>
 
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
@@ -604,7 +631,6 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 <script type="text/x-fersk" src="api.js"></script>
 
 <!-- Design-komponenter -->
-<script type="text/babel" src="tweaks-panel.jsx"></script>
 <script type="text/babel" src="dashboard-shared.jsx"></script>
 <script type="text/babel" src="belt-system.jsx"></script>
 <script type="text/babel" src="members-store.jsx"></script>
@@ -629,12 +655,5 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 <script type="text/babel" src="innhold-grafer.jsx"></script>
 <script type="text/babel" src="daylight-app.jsx"></script>
 
-<script>
-  // Skjul boot-skjermen når appen har rukket å rendre.
-  setTimeout(function () {
-    var boot = document.getElementById('__tl_boot');
-    if (boot) boot.classList.add('hidden');
-  }, 400);
-</script>
 </body>
 </html>

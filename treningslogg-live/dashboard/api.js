@@ -63,6 +63,34 @@ window.DASH_API = (function () {
     }
   }
 
+  // ─── Minne i nettleseren ───────────────────────────────────────────
+  // 1) Mellom fanebytter (kalender, innhold, Vipps): fanene lastes på nytt
+  //    hver gang de åpnes. Forrige svar vises med en gang mens det ferske
+  //    hentes — ingen «Laster …» når man går tilbake til en fane.
+  // 2) Mellom sidelastinger (åpningsdataene): ligger i sessionStorage, som
+  //    tømmes når fanen lukkes. Ingenting blir liggende på en delt maskin.
+  // Begge glemmes ved enhver lagring, så man aldri ser tall fra før sin
+  // egen endring.
+  const minne = {};
+  const OKT_NOKKEL = 'dash.okt.v1';
+  const OKT_MAKS_ALDER_MS = 12 * 3600 * 1000;
+  function husk(nokkel, p) { return p.then(d => { minne[nokkel] = d; return d; }); }
+  function lesOkt() {
+    try {
+      const o = JSON.parse(sessionStorage.getItem(OKT_NOKKEL) || 'null');
+      return o && o.raa && o.raa.dash && (Date.now() - o.t) < OKT_MAKS_ALDER_MS ? o : null;
+    } catch (e) { return null; }
+  }
+  function skrivOkt(o) {
+    // Full lagring eller sperret lagring (privat modus): da husker vi bare ikke.
+    try { sessionStorage.setItem(OKT_NOKKEL, JSON.stringify({ ...o, t: Date.now() })); }
+    catch (e) { try { sessionStorage.removeItem(OKT_NOKKEL); } catch (e2) { /* ikke viktig */ } }
+  }
+  function glem() {
+    Object.keys(minne).forEach(k => { delete minne[k]; });
+    try { sessionStorage.removeItem(OKT_NOKKEL); } catch (e) { /* ikke viktig */ }
+  }
+
   async function get(action, extra) {
     const base = (typeof window !== 'undefined') ? window.location.origin : 'http://localhost';
     const url = new URL(ENDPOINT, base);
@@ -77,6 +105,7 @@ window.DASH_API = (function () {
   }
 
   async function post(body) {
+    glem();
     // text/plain unngår CORS-preflight; Apps Script parser body manuelt.
     const res = await nettFetch(ENDPOINT, {
       method: 'POST',
@@ -103,6 +132,7 @@ window.DASH_API = (function () {
     return json.data;
   }
   async function okPost(body) {
+    glem();
     const res = await fetch(OK_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -153,7 +183,52 @@ window.DASH_API = (function () {
   }
   function maskMembers(list) { return (list || []).map(maskMember); }
 
-  return {
+  // dashList-svaret slik resten av appen vil ha det. Medlemmer alltid maskert.
+  function tolkDash(d) {
+    return {
+      members: maskMembers(d.members),
+      meta: d.meta || {},
+      live: d.live || null,
+      // Avgangshistorikk (dash_departed). Eldre backend uten feltet gir null,
+      // og da faller churn-tallene tilbake på det statiske grunnlaget.
+      departed: d.departed || null,
+      // Bytte av medlemstype mellom importer (dash_kategori_bytter), uten navn.
+      kategoriBytter: d.kategoriBytter || null,
+      // Felles trenerliste (trainers-arket). null = eldre backend.
+      trenere: Array.isArray(d.trenere) ? d.trenere : null,
+    };
+  }
+  // Åpningssvaret (dashBoot) → ferdige verdier. null betyr «svarte ikke» for
+  // de valgfrie delene; kaller velger selv reserve.
+  function tolkBoot(b) {
+    const h = b.historikk;
+    return {
+      dash: tolkDash(b.dash || {}),
+      kpis: h && h.data ? { ...h.data, _kilde: 'sheets', _oppdatert: h.oppdatert } : null,
+      settings: b.settings ? { values: { ...SETTING_DEFAULTS, ...(b.settings.values || {}) }, meta: b.settings.meta || {} } : null,
+      snapshots: Array.isArray(b.snapshots) ? b.snapshots : [],
+      events: Array.isArray(b.events) ? b.events : [],
+      followup: Array.isArray(b.followup) ? b.followup : [],
+    };
+  }
+
+  // Hentingen starter HER, idet denne fila kjøres — ikke når appen er ferdig
+  // tegnet. api.js kjøres først av alle skriptene, så tallene hentes mens
+  // nettleseren gjør resten av koden klar (flere sekunder første gang etter
+  // en oppdatering). MembersProvider tar imot med taTidlig().
+  let tidlig = null;
+  function startTidlig(api) {
+    const whoP = api.fetchWhoami();
+    const bootP = api.fetchBoot();
+    const okP = whoP.then(who => (who.isStyre ? api.fetchOkonomi().catch(() => ({})) : {}));
+    // Feil håndteres av den som tar imot; dette hindrer bare «uhåndtert».
+    bootP.catch(() => {}); okP.catch(() => {});
+    tidlig = { whoP, bootP, okP };
+  }
+
+  const api = {
+    // Gir fra seg hentingen som startet ved innlasting — én gang.
+    taTidlig() { const t = tidlig; tidlig = null; return t; },
     // ── Lesing ──
     // Aggregerte KPI-er (fortsatt statisk i denne fasen).
     // Historiske nøkkeltall fra Sheets (dash_historikk). Fila i repoet er
@@ -171,20 +246,25 @@ window.DASH_API = (function () {
     importAttHistorikk(rader, provekjoring) { return post({ action: 'dashAttHistorikkImport', rader, provekjoring: provekjoring === true }); },
     // Register + meta fra Sheets. Medlemmer alltid maskert. (Økonomi hentes
     // separat via fetchOkonomi, bak styre-skjerming.)
-    fetchDash() {
-      return get('dashList').then(d => ({
-        members: maskMembers(d.members),
-        meta: d.meta || {},
-        live: d.live || null,
-        // Avgangshistorikk (dash_departed). Eldre backend uten feltet gir null,
-        // og da faller churn-tallene tilbake på det statiske grunnlaget.
-        departed: d.departed || null,
-        // Bytte av medlemstype mellom importer (dash_kategori_bytter), uten navn.
-        kategoriBytter: d.kategoriBytter || null,
-        // Felles trenerliste (trainers-arket). null = eldre backend.
-        trenere: Array.isArray(d.trenere) ? d.trenere : null,
-      }));
+    fetchDash() { return get('dashList').then(tolkDash); },
+    // Alt dashboardet trenger ved åpning, i ÉTT kall (dashBoot i Code.gs) —
+    // før var det seks–sju. Returnerer råsvaret; tolkBoot() gjør det klart
+    // til bruk. En eldre Code.gs uten dashBoot svarer «unknown action»: da
+    // hentes delene hver for seg, som før, og settes sammen til samme form.
+    fetchBoot() {
+      return get('dashBoot').catch(e => {
+        if (!/unknown action/i.test(String(e && e.message))) throw e;
+        const valgfri = a => get(a).catch(() => null);
+        return Promise.all([get('dashList'), valgfri('dashHistorikk'), valgfri('dashSettingsGet'),
+          valgfri('dashSnapshotsList'), valgfri('dashEventsList'), valgfri('dashFollowupList')])
+          .then(([dash, historikk, settings, snapshots, events, followup]) =>
+            ({ dash, historikk, settings, snapshots, events, followup }));
+      });
     },
+    tolkBoot,
+    lesOkt, skrivOkt,
+    // Forrige svar for en fane (kalender, innhold, Vipps) — eller null.
+    sist(nokkel) { return minne[nokkel] || null; },
     // Innlogget identitet + om e-posten er på styre-lista. Robust: feiler den
     // (f.eks. Access ikke aktiv ennå), antar vi ikke-styre → økonomi skjult.
     fetchWhoami() {
@@ -199,7 +279,7 @@ window.DASH_API = (function () {
     },
     // Vipps-utsalg (merch) — samme styre-skjerming som øvrig økonomi.
     fetchVipps() {
-      return okGet('dashVippsList').then(d => ({ months: d.months || [], products: d.products || [] }));
+      return husk('vipps', okGet('dashVippsList').then(d => ({ months: d.months || [], products: d.products || [] })));
     },
     importVipps(payload) {
       return okPost({ action: 'dashVippsImport', months: payload.months || [], products: payload.products || [] });
@@ -239,7 +319,7 @@ window.DASH_API = (function () {
     // Innholdsprofil for ett medlem (medlemskortet) — hentes først når kortet åpnes.
     memberInnhold(memberId) { return get('dashMemberInnhold', { memberId }); },
     cleanupApply(deleteIds, clearIds) { return post({ action: 'dashCleanupApply', deleteIds, clearIds }); },
-    fetchThemes() { return get('dashThemes'); },
+    fetchThemes() { return husk('themes', get('dashThemes')); },
     // Innstillinger, snapshots, hendelser og oppfølging.
     // «av» er e-posten frontend kjenner fra whoami — den er en merkelapp for
     // hvem som gjorde hva, ikke et tilgangsbevis: Apps Script ser ikke den
@@ -255,7 +335,7 @@ window.DASH_API = (function () {
     // Spond-eksporten av tidligere medlemmer, slått sammen til én pr. person.
     importUtmeldinger(personer) { return post({ action: 'dashImportUtmeldinger', personer }); },
     // Kalender + øktlogging (samme backend-handlinger som trener-appen).
-    fetchCalendar() { return get('dashCalendar'); },
+    fetchCalendar() { return husk('calendar', get('dashCalendar')); },
     createSession(payload) { return post({ action: 'createSession', payload }); },
     updateSession(id, payload) { return post({ action: 'updateSession', id, payload }); },
     deleteSession(id) { return post({ action: 'deleteSession', id }); },
@@ -271,4 +351,6 @@ window.DASH_API = (function () {
     // Fallback-tersklene, så frontend slipper å duplisere tallene.
     SETTING_DEFAULTS,
   };
+  try { startTidlig(api); } catch (e) { tidlig = null; }
+  return api;
 })();
