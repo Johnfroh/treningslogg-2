@@ -649,6 +649,87 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
   const kalenderForrige = isoPluss(isoMandag(isoLokal(new Date())), -7);
   const dataForsinket = sisteUke < kalenderForrige;
 
+  // ── Grav videre: hva ligger bak et tall eller en søyle ─────────────────
+  const [grav, setGrav] = React.useState(null);
+  const [toppAlle, setToppAlle] = React.useState(false);
+  // Øktene hentes først når noen klikker på en uke (samme kall som Innhold).
+  const [tema, setTema] = React.useState(() => (DASH_API.sist ? DASH_API.sist('themes') : null));
+  const apneUke = (wk) => {
+    setGrav({ type: 'uke', wk });
+    if (!tema && DASH_API.fetchThemes) DASH_API.fetchThemes().then(setTema).catch(() => setTema({ feil: true }));
+  };
+  const gravInnhold = () => {
+    const byId = {}; (members || []).forEach(m => { byId[m.id] = m; });
+    const sist = {}; ((live && live.leaderboard) || []).forEach(l => { sist[l.id] = l.sist; });
+    const ganger = n => `${fmtN(n)} ${n === 1 ? 'gang' : 'ganger'}`;
+    const sistSett = id => (sist[id] ? `sist sett ${fmtDate(sist[id])}` : 'ingen oppmøter registrert');
+    const navnSort = (a, b) => a.navn.localeCompare(b.navn, 'nb');
+    const erAktiv = m => !isInactiveTypeImp(m.medlemstype);
+    if (grav.type === 'uke') {
+      const wk = grav.wk;
+      const punkt = serieVis.find(e => e[0] === wk);
+      const hvem = Object.keys(mu || {}).filter(id => byId[id] && mu[id][wk] > 0)
+        .map(id => ({ id, navn: byId[id].navn, sub: byId[id].kategori || '', n: mu[id][wk] }))
+        .sort((a, b) => b.n - a.n || navnSort(a, b)).map(x => ({ ...x, verdi: ganger(x.n) }));
+      const kjent = hvem.reduce((a, x) => a + x.n, 0);
+      const rest = punkt ? punkt[1] - kjent : 0;
+      const okter = ((tema && tema.okter) || []).filter(o => isoMandag(o.date) === wk && (gruppe === 'alle' || o.group === gruppe))
+        .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
+        .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
+          sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
+          verdi: o.attendance != null ? `${o.attendance} oppmøtt` : 'ikke ført' }));
+      return {
+        tittel: `${ukeEtikett(wk).split(' · ')[0].replace(/^u/, 'U')} · ${fmtDate(wk)} – ${fmtDate(trPlussDager(wk, 6))}`,
+        under: `${punkt ? fmtN(punkt[1]) + ' oppmøter' : ''}${gruppe !== 'alle' ? ' · ' + gruppeNavn : ''}`,
+        seksjoner: [
+          { navn: 'Hvem trente', rader: hvem, tom: mu ? 'Ingen register-koblede oppmøter denne uka.' : 'Krever oppdatert Code.gs.',
+            merknad: rest > 0 ? `${fmtN(rest)} oppmøter til er fra personer som ikke står i registeret nå, eller som ikke er koblet til et medlem.` : null },
+          { navn: 'Økter', rader: okter,
+            tom: !tema ? 'Henter øktene …' : tema.feil ? 'Kunne ikke hente øktene.' : 'Ingen økter i Sheets for denne uka (eldre uker kommer fra Spond-historikken, uten enkeltøkter).' },
+        ],
+      };
+    }
+    if (grav.type === 'trente') {
+      const aktive = (members || []).filter(erAktiv);
+      const med = aktive.map(m => ({ id: m.id, navn: m.navn, kat: m.kategori || '', n: sumIPeriode(mu[m.id], r) }));
+      const ja = med.filter(x => x.n > 0).sort((a, b) => b.n - a.n || navnSort(a, b)).map(x => ({ ...x, sub: x.kat, verdi: ganger(x.n) }));
+      const nei = med.filter(x => x.n === 0).sort((a, b) => String(sist[b.id] || '').localeCompare(String(sist[a.id] || '')) || navnSort(a, b))
+        .map(x => ({ ...x, sub: `${x.kat ? x.kat + ' · ' : ''}${sistSett(x.id)}` }));
+      if (kunSheets) return { tittel: `Trente ${gruppeNavn} ${r.navn}`, under: `${ja.length} forskjellige medlemmer`, seksjoner: [{ navn: 'Trente', rader: ja }] };
+      return { tittel: `Aktive medlemmer ${r.navn}`, under: `${ja.length} av ${aktive.length} trente minst én gang`,
+        seksjoner: [{ navn: 'Trente ikke', rader: nei, tom: 'Alle aktive trente i perioden.' }, { navn: 'Trente', rader: ja }] };
+    }
+    if (grav.type === 'kat') {
+      const med = (members || []).filter(m => erAktiv(m) && (m.kategori || '') === grav.kat)
+        .map(m => ({ id: m.id, navn: m.navn, n: sumIPeriode(mu[m.id], r), f: rc ? sumIPeriode(mu[m.id], rc) : null }));
+      const ja = med.filter(x => x.n > 0).sort((a, b) => b.n - a.n || navnSort(a, b))
+        .map(x => ({ ...x, sub: x.f != null ? `${rc.navn}: ${x.f}` : '', verdi: ganger(x.n) }));
+      const nei = med.filter(x => x.n === 0).sort((a, b) => String(sist[b.id] || '').localeCompare(String(sist[a.id] || '')) || navnSort(a, b))
+        .map(x => ({ ...x, sub: sistSett(x.id) }));
+      return { tittel: `${grav.kat} · ${r.navn}`, under: `${ja.length} av ${med.length} trente${gruppe !== 'alle' ? ' ' + gruppeNavn : ''}`,
+        seksjoner: [{ navn: 'Trente', rader: ja, tom: 'Ingen i kategorien trente i perioden.' }, { navn: 'Trente ikke', rader: nei, tom: 'Alle trente i perioden.' }] };
+    }
+    if (grav.type === 'nye') {
+      const grupper = { fast: [], intro: [], parkert: [] }; let borte = 0;
+      innmeldinger(members, departed).forEach(p => {
+        if (!iRange(p.innmeldingsdato, r)) return;
+        const m = byId[p.id];
+        if (!m) { borte++; return; }
+        const rad = { id: m.id, navn: m.navn, sub: `innmeldt ${fmtDate(p.innmeldingsdato)}`, verdi: m.kategori || '', d: p.innmeldingsdato };
+        if (isInactiveTypeImp(m.medlemstype)) grupper.parkert.push(rad);
+        else if ((m.medlemstype ? deriveKategoriImp(m.medlemstype) : (m.kategori || 'Annet')) === 'Introkurs') grupper.intro.push(rad);
+        else grupper.fast.push(rad);
+      });
+      const nyest = l => l.sort((a, b) => b.d.localeCompare(a.d));
+      const merknad = borte ? `${borte} som meldte seg inn i perioden har sluttet igjen og står ikke lenger i registeret.` : null;
+      const seksjoner = [{ navn: 'Faste', rader: nyest(grupper.fast), merknad, tom: 'Ingen faste medlemmer blant de nye ennå.' },
+        { navn: 'På introkurs', rader: nyest(grupper.intro), merknad, tom: 'Ingen på introkurs.' }];
+      if (grupper.parkert.length) seksjoner.push({ navn: 'Parkert', rader: nyest(grupper.parkert), merknad });
+      return { tittel: `Nye medlemmer ${r.navn}`, under: 'første innmelding · hele klubben', seksjoner };
+    }
+    return null;
+  };
+
   // Sammenfoldede seksjoner åpnes før vi ruller dit.
   const til = (id) => () => {
     const el = document.getElementById(id);
@@ -683,12 +764,12 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
           <TrendKort label={`Utøvere · ${gruppeNavn}`} verdi={unikeNa} forrige={unikeFor}
             hint={'Forskjellige medlemmer som trente i gruppen minst én gang i perioden (register-koblet oppmøte). '
               + 'Aktive medlemmer finnes bare for hele klubben — registeret vet ikke hvilke partier folk går på.'}
-            under={mu ? 'unike som trente i perioden' : 'krever oppdatert Code.gs'}
-            onKlikk={til('tr-topp')} />
+            under={mu ? 'unike som trente i perioden · se hvem' : 'krever oppdatert Code.gs'}
+            onKlikk={mu ? () => setGrav({ type: 'trente' }) : til('tr-topp')} />
         ) : (
           <TrendKort label="Aktive medlemmer" verdi={aktiveNa} forrige={aktiveFor}
-            hint={snapHint} onKlikk={til('tr-kohort')}
-            under={aktiveTrente != null && aktiveNa ? `${aktiveTrente} av dem trente i perioden` : null}
+            hint={snapHint} onKlikk={mu ? () => setGrav({ type: 'trente' }) : til('tr-kohort')}
+            under={aktiveTrente != null && aktiveNa ? `${aktiveTrente} av dem trente i perioden · se hvem` : null}
             serie={snapshots && snapshots.length > 1
               ? snapshots.filter(s => !r.fra || s.uke >= isoUkeNokkel(r.fra)).map(s => [s.uke, s.aktive]) : null} />
         )}
@@ -708,7 +789,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
               : 'Uten importerte tidligere medlemmer mangler de som meldte seg inn og sluttet før sporingen startet.')}
           under={statNa && (statNa.intro || statNa.borte)
             ? `${statNa.intro} på introkurs nå · ${statNa.borte} sluttet igjen` : null}
-          onKlikk={til('tr-kohort')} serie={nye} />
+          onKlikk={() => setGrav({ type: 'nye' })} serie={nye} />
         <TrendKort label={kunSheets ? 'Intro → fast · hele klubben' : 'Intro → fast'}
           verdi={introNa ? introNa.fast : null} forrige={introFor ? introFor.fast : null} format={v => fmtN(v)}
           enhet={introNa ? ` av ${introNa.av}` : ''}
@@ -730,7 +811,8 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
               tvingSoyler={harBakteppe} toner={tonerAv(serieVis)}
               labelAccessor={d => ukeEtikett(d[0])} markers={events} dateAccessor={d => d[0]}
               compareData={cmpIBakteppe ? null : serieC} cmpFra={harBakteppe ? Math.max(0, cmpFra) : 0}
-              compareLabel={rc ? rc.navn : ''} color="var(--accent)" fill="var(--accent-soft)" />
+              compareLabel={rc ? rc.navn : ''} color="var(--accent)" fill="var(--accent-soft)"
+              onVelg={d => apneUke(d[0])} />
             <div className="graf-forklaring">
               {harBakteppe && <span><i className="gf-boks" style={{ opacity: 1 }} />{r.navn}</span>}
               {cmpIBakteppe && <span><i className="gf-boks" style={{ opacity: .55 }} />{rc.navn}</span>}
@@ -740,6 +822,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
               {serieC && !serieC.length && <span>ingen tall for {rc.navn}</span>}
             </div>
             <HendelseTegnforklaring events={events} />
+            <div className="grav-hint">Trykk på en uke for å se øktene og hvem som trente.</div>
             {serieC && rcUfullstendig && (
               <OmTallene>
                 {rc.navn} er ikke sammenlignbar: før {fmtDate(fullFra)} kommer oppmøtet fra Spond-eksporter som bare tok med dem som fortsatt var
@@ -767,7 +850,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
       {(() => {
         const rader = DASH_GRUPPER.concat(['ukjent']).map(g => {
           const sg = oktSerie(live, r, g);
-          return { navn: DASH_GRUPPE_LABEL[g] || g, okter: sumOkt(sg), medTall: sumTall(sg), snitt: sumTall(sg) ? sumOpp(sg) / sumTall(sg) : 0 };
+          return { g, navn: DASH_GRUPPE_LABEL[g] || g, okter: sumOkt(sg), medTall: sumTall(sg), snitt: sumTall(sg) ? sumOpp(sg) / sumTall(sg) : 0 };
         }).filter(g => g.medTall > 0).sort((a, b) => b.snitt - a.snitt);
         const en = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
         const forst = rader[0], sist = rader[rader.length - 1];
@@ -775,8 +858,10 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
           <Tile title={rader.length > 1 ? `${forst.navn} har flest pr. økt (${en(forst.snitt)}) — ${sist.navn} færrest (${en(sist.snitt)})` : null}>
             {!rader.length ? <div className="dim" style={{ fontSize: 12 }}>Ingen økter med registrert oppmøte i perioden.</div> : (
               <>
-                <HBar data={rader.map(g => ({ label: `${g.navn} · ${g.medTall} ${g.medTall === 1 ? 'økt' : 'økter'}`, value: Math.round(g.snitt * 10) / 10 }))}
-                  color="var(--accent)" height={20} labelWidth={190} />
+                <HBar data={rader.map(g => ({ g: g.g, label: `${g.navn} · ${g.medTall} ${g.medTall === 1 ? 'økt' : 'økter'}`, value: Math.round(g.snitt * 10) / 10 }))}
+                  color="var(--accent)" height={20} labelWidth={190}
+                  onKlikk={onEndreQ ? d => { if (d.g !== 'ukjent') onEndreQ('g', d.g === gruppe ? 'alle' : d.g); } : null} />
+                {onEndreQ && <div className="grav-hint">Trykk på en gruppe for å vise hele siden for den gruppen{gruppe !== 'alle' ? ' (trykk på den valgte for å gå tilbake til alle)' : ''}.</div>}
                 {utenTallAlle > 0 && (
                   <div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
                     {utenTallAlle} {utenTallAlle === 1 ? 'økt' : 'økter'} uten registrert oppmøte er holdt utenfor snittet.
@@ -789,16 +874,23 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
       })()}
 
       <div className="section-h" id="tr-kategori" style={{ scrollMarginTop: 80 }}>Trend per medlemskategori<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ''}</span></div>
-      <TrendPerGruppe kat={katU} uker={uker} vis={vis} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra} />
+      <TrendPerGruppe kat={katU} uker={uker} vis={vis} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra}
+        onVelgKat={mu ? kat => setGrav({ type: 'kat', kat }) : null} />
 
       <div className="section-h" id="tr-topp" style={{ scrollMarginTop: 80 }}>Mest dedikerte
         <span className="meta">nåværende medlemmer · {r.navn} · {gruppeNavn}</span></div>
       <Tile>
         {mu ? (
-          <LeaderboardTable live={live} rows={topp} limit={10} medals forrigeNavn={rc ? rc.navn : null}
+          <LeaderboardTable live={live} rows={topp} limit={toppAlle ? topp.length : 10} medals forrigeNavn={rc ? rc.navn : null}
             emptyHint={`ingen register-koblede oppmøter for ${gruppeNavn} i perioden.`}
             unmatchedHint="Koble dem i avstemmingen under Data." />
         ) : <div className="dim" style={{ fontSize: 12 }}>Gruppefilteret krever oppdatert Code.gs-backend (ny versjon i Apps Script).</div>}
+        {mu && topp.length > 10 && (
+          <div style={{ marginTop: 10 }}>
+            <button type="button" className="lenke-knapp" onClick={() => setToppAlle(v => !v)}>
+              {toppAlle ? 'Vis bare topp 10' : `Vis alle ${topp.length} som trente i perioden`}</button>
+          </div>
+        )}
         {gruppe === 'alle' && live && live.memberWeekly && !live.memberHistWeekly && (
           <div className="dim" style={{ fontSize: 11, marginTop: 8 }}>Spond-historikken er ikke med før Code.gs er oppdatert — tallene kan være lavere enn på profilen.</div>
         )}
@@ -811,6 +903,8 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
       <TrFold id="tr-kohort" tittel="Hvor lenge blir medlemmene?" meta="hele medlemshistorikken · følger ikke filteret">
         <KohortSeksjon kpis={kpis} charts={charts} departed={departed} />
       </TrFold>
+
+      {grav && gravInnhold() && <GravListe {...gravInnhold()} onClose={() => setGrav(null)} />}
 
       <TrFold id="tr-funnel" tittel="Fra innmeldt til fast medlem" meta={`innmeldt ${r.navn} · hva har skjedd siden · gjelder hele klubben`}>
         <Funnel na={introNa} forrige={introFor} r={r} rc={rc} konv={konv} />

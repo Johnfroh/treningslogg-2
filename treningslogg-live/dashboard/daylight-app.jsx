@@ -1071,7 +1071,7 @@ const endringTekst = (rc) => (rc ? `${rc.navn}` : 'forrige 4 uker');
 // Trend pr. medlemskategori: små ukesserier for perioden og gruppen som er
 // valgt øverst i Trender. `kat` = { kategori: { mandag: n } }, eller null når
 // backend er for gammel til å kunne filtrere på gruppe.
-function TrendPerGruppe({ kat, uker, vis, r, rc, rcUfullstendig, fullFra }){
+function TrendPerGruppe({ kat, uker, vis, r, rc, rcUfullstendig, fullFra, onVelgKat }){
   const groups = React.useMemo(()=>{
     if(!kat) return [];
     return Object.keys(kat).map(k=>{
@@ -1101,6 +1101,7 @@ function TrendPerGruppe({ kat, uker, vis, r, rc, rcUfullstendig, fullFra }){
             <Spark data={g.visSerie} height={64} color="var(--accent)" fill="var(--accent-soft)"
               tvingSoyler={!!vis.toner} toner={vis.toner}
               labelAccessor={(d,i)=>ukeEtikett(vis.uker[i])}/>
+            {onVelgKat && <div style={{marginTop:10}}><button type="button" className="lenke-knapp" onClick={()=>onVelgKat(g.kat)}>Se medlemmene</button></div>}
           </Tile>
         );
       })}
@@ -1127,6 +1128,7 @@ function TrendPerMedlem({ mu, members, uker, vis, r, rc }){
     }).filter(x=>x.total>0 || x.for>0).sort((a,b)=>b.total-a.total);
   }, [mu, members, uker, r, rc]);
   const [selId, setSelId] = useState('');
+  const [alle, setAlle] = useState(false);
   if(!rows.length) return (
     <Tile>
       <div className="dim" style={{fontSize:12}}>{mu
@@ -1135,8 +1137,10 @@ function TrendPerMedlem({ mu, members, uker, vis, r, rc }){
     </Tile>
   );
   const sel = rows.find(x=>x.id===selId) || rows[0];
-  const opp = rows.filter(x=>x.na>x.for).sort((a,b)=>(b.na-b.for)-(a.na-a.for)).slice(0,5);
-  const ned = rows.filter(x=>x.na<x.for).sort((a,b)=>(a.na-a.for)-(b.na-b.for)).slice(0,5);
+  const oppAlle = rows.filter(x=>x.na>x.for).sort((a,b)=>(b.na-b.for)-(a.na-a.for));
+  const nedAlle = rows.filter(x=>x.na<x.for).sort((a,b)=>(a.na-a.for)-(b.na-b.for));
+  const opp = alle ? oppAlle : oppAlle.slice(0,5);
+  const ned = alle ? nedAlle : nedAlle.slice(0,5);
   const hjorne = rc ? `perioden vs ${rc.navn}` : 'siste 4 uker vs forrige 4';
   const moverRow = (x) => (
     <div key={x.id} style={{display:'flex', justifyContent:'space-between', alignItems:'baseline', gap:8, padding:'6px 0', borderBottom:'1px solid var(--border)', fontSize:12.5, cursor:'pointer'}}
@@ -1169,6 +1173,12 @@ function TrendPerMedlem({ mu, members, uker, vis, r, rc }){
           <Tile title="Størst nedgang" corner={hjorne}>
             {ned.length ? ned.map(moverRow) : <div className="dim" style={{fontSize:12}}>Ingen med nedgang i perioden.</div>}
           </Tile>
+          {(oppAlle.length>5 || nedAlle.length>5) && (
+            <div style={{gridColumn:'1 / -1'}}>
+              <button type="button" className="lenke-knapp" onClick={()=>setAlle(v=>!v)}>
+                {alle ? 'Vis bare de fem største' : `Vis alle (${oppAlle.length} opp · ${nedAlle.length} ned)`}</button>
+            </div>
+          )}
         </div>
       )}
     </>

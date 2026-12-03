@@ -87,6 +87,54 @@ function MemberLink({ id, children, style, title }) {
   );
 }
 
+// =============== GRAV VIDERE ===============
+// Vinduet som åpnes når man klikker på et tall eller en søyle: «hvem/hva
+// ligger bak?». seksjoner: [{ navn, rader, tom, merknad }]; flere seksjoner
+// blir faner. rad: { id?, navn, sub?, verdi? } — med id åpner et klikk
+// medlemsprofilen. Esc og klikk utenfor lukker (App håndterer Esc).
+function GravListe({ tittel, under, seksjoner, onClose }) {
+  const { open, kan } = useMemberOpen();
+  const [valgt, setValgt] = useState(0);
+  const s = seksjoner[Math.min(valgt, seksjoner.length - 1)];
+  return (
+    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal grav" role="dialog" aria-label={tittel}>
+        <div className="grav-topp">
+          <div>
+            <div className="grav-tittel">{tittel}</div>
+            {under && <div className="dim" style={{ fontSize: 12.5, marginTop: 2 }}>{under}</div>}
+          </div>
+          <button className="btn ghost sm" onClick={onClose} aria-label="Lukk">✕</button>
+        </div>
+        {seksjoner.length > 1 && (
+          <div className="seg">
+            {seksjoner.map((x, i) => (
+              <button key={x.navn} className={i === valgt ? 'on' : ''} onClick={() => setValgt(i)}>{x.navn} · {x.rader.length}</button>
+            ))}
+          </div>
+        )}
+        {s.rader.length ? (
+          <div className="grav-liste">
+            {s.rader.map((r, i) => {
+              const klikk = r.id && kan(r.id);
+              return (
+                <div key={(r.id || r.navn) + '-' + i} className={'grav-rad' + (klikk ? ' klikkbar' : '')}
+                  role={klikk ? 'button' : undefined} tabIndex={klikk ? 0 : undefined}
+                  onClick={klikk ? () => { onClose(); open(r.id); } : undefined}
+                  onKeyDown={klikk ? e => { if (e.key === 'Enter') { onClose(); open(r.id); } } : undefined}>
+                  <span className="grav-navn"><strong>{r.navn}</strong>{r.sub && <span className="dim">{r.sub}</span>}</span>
+                  {r.verdi != null && r.verdi !== '' && <span className="grav-verdi tabular">{r.verdi}</span>}
+                </div>
+              );
+            })}
+          </div>
+        ) : <div className="dim" style={{ fontSize: 12.5, padding: '10px 0' }}>{s.tom || 'Ingen å vise.'}</div>}
+        {s.merknad && <div className="dim" style={{ fontSize: 11.5, marginTop: 10, lineHeight: 1.6 }}>{s.merknad}</div>}
+      </div>
+    </div>
+  );
+}
+
 // =============== UKESTREND PR. MEDLEM (delt) ===============
 // Lokal dato som 'YYYY-MM-DD' — toISOString() er UTC og bommer på «i dag».
 function isoLokal(d) {
@@ -415,12 +463,14 @@ function graderingsKlar(m, live, terskler) {
 
 // =============== TINY CHART PRIMITIVES ===============
 // Bar chart (horizontal)
-function HBar({ data, valueKey='value', labelKey='label', max, color, showValue=true, height=18, gap=6, labelWidth=120 }) {
+function HBar({ data, valueKey='value', labelKey='label', max, color, showValue=true, height=18, gap=6, labelWidth=120, onKlikk=null }) {
   const m = max || Math.max(...data.map(d => d[valueKey]));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: gap }}>
       {data.map((d, i) => (
-        <div key={i} className="hbar-rad" style={{ display: 'grid', gridTemplateColumns: `minmax(0,${labelWidth}px) 1fr 56px`, alignItems: 'center', gap: 8, fontSize: 12 }}>
+        <div key={i} className={'hbar-rad' + (onKlikk ? ' klikkbar' : '')} role={onKlikk ? 'button' : undefined}
+          tabIndex={onKlikk ? 0 : undefined} onClick={onKlikk ? () => onKlikk(d) : undefined}
+          onKeyDown={onKlikk ? e => { if (e.key === 'Enter') onKlikk(d); } : undefined} style={{ display: 'grid', gridTemplateColumns: `minmax(0,${labelWidth}px) 1fr 56px`, alignItems: 'center', gap: 8, fontSize: 12 }}>
           <div title={d[labelKey]} style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{d[labelKey]}</div>
           <div style={{ height, background: 'var(--bar-bg, rgba(0,0,0,.06))', position:'relative' }}>
             <div style={{
@@ -458,13 +508,14 @@ const HENDELSE_TYPER = ['gradering', 'arrangement', 'ferie', 'introkurs', 'annet
 //                        2 = valgt periode. Gir lysere søyler for det som bare
 //                        er sammenheng. Uten toner er alle like.
 //   verdier              tallet står over hver søyle (når det er plass)
+//   onVelg(d, i)         klikk på en søyle / et punkt («grav videre»)
 // Under 10 datapunkter tegnes SØYLER: en linje mellom fire punkter later som
 // om det er en kurve mellom dem, og det er det ikke.
 const SPARK_SOYLE_GRENSE = 10;
 
 function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, labelAccessor=null,
   markers=null, dateAccessor=null, compareData=null, compareLabel='', cmpFra=0,
-  tvingSoyler=false, toner=null, verdier=false }) {
+  tvingSoyler=false, toner=null, verdier=false, onVelg=null }) {
   const ref = useRef(null);
   // Starter på 0, ikke 400: tegner vi før ResizeObserver har målt, hopper
   // grafen synlig når den ekte bredden kommer.
@@ -502,12 +553,21 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
 
   // Finger eller mus: nærmeste punkt langs x. touch-action pan-y lar siden
   // fortsatt scrolles vertikalt mens vannrett dragging leser av grafen.
-  function pek(e) {
-    if (!rows.length || !w) return;
+  function indeksVed(e) {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const i = soyler ? Math.floor(x / (bw || 1)) : (stepX ? Math.round(x / stepX) : 0);
-    setHoverI(Math.max(0, Math.min(rows.length - 1, i)));
+    return Math.max(0, Math.min(rows.length - 1, i));
+  }
+  function pek(e) {
+    if (!rows.length || !w) return;
+    setHoverI(indeksVed(e));
+  }
+  function velg(e) {
+    if (!onVelg || !rows.length || !w) return;
+    const i = indeksVed(e);
+    setHoverI(null);
+    onVelg(rows[i], i);
   }
   // Musepeker: tooltipen forsvinner når pekeren forlater grafen. Finger: den
   // blir stående til neste berøring — et raskt trykk skal rekke å bli lest.
@@ -563,7 +623,8 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
   return (
     <div ref={ref} style={{ width:'100%', position:'relative' }}>
       <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"
-        style={{ display:'block', overflow:'visible', touchAction:'pan-y' }}
+        style={{ display:'block', overflow:'visible', touchAction:'pan-y', cursor: onVelg ? 'pointer' : undefined }}
+        onClick={onVelg ? velg : undefined}
         onPointerDown={pek} onPointerMove={pek}
         onPointerLeave={slipp} onPointerCancel={avbryt}>
         {/* Sammenligningsperioden som linje: lys flate + stiplet strek */}
@@ -758,6 +819,7 @@ window.sum4 = sum4;
 window.innmeldinger = innmeldinger;
 window.memberTrendRows = memberTrendRows;
 window.HBar = HBar;
+window.GravListe = GravListe;
 window.Spark = Spark;
 window.Donut = Donut;
 window.CohortBar = CohortBar;
