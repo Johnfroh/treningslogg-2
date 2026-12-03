@@ -230,7 +230,7 @@ module.exports = [
         SpreadsheetApp: 'readonly',
         ScriptApp: 'readonly',
         PropertiesService: 'readonly',
-        LockService: 'readonly',
+        LockService: 'readonly', CacheService: 'readonly',
         ContentService: 'readonly',
         Logger: 'readonly',
         Utilities: 'readonly',

@@ -188,7 +188,8 @@ function calGruppe(raw){
 
 function Kalender({ q, onEndreQ }){
   const gruppe = (q && q.g) || 'alle';
-  const [data, setData] = useCs(null);
+  // Forrige svar vises med en gang; det ferske hentes uansett.
+  const [data, setData] = useCs(() => (DASH_API.sist ? DASH_API.sist('calendar') : null));
   const [err, setErr] = useCs('');
   const [cursor, setCursor] = useCs(() => { const d=new Date(); return { y:d.getFullYear(), m:d.getMonth() }; });
   const [selected, setSelected] = useCs(calToday());
@@ -209,7 +210,7 @@ function Kalender({ q, onEndreQ }){
     return map;
   }, [data, gruppe]);
 
-  if(err) return <div className="dim" style={{padding:20}}>Kunne ikke laste kalender: {err}</div>;
+  if(err && !data) return <div className="dim" style={{padding:20}}>Kunne ikke laste kalender: {err}</div>;
   if(!data) return <div className="dim" style={{padding:20}}>Laster kalender…</div>;
 
   const { y, m } = cursor;

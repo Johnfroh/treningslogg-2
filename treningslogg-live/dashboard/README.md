@@ -126,6 +126,28 @@ sju i stedet for ni:
   `DASH_GRUPPE_LABEL` i `dashboard-shared.jsx` (speiler `M_GROUP` i
   `app/shared.js`, som dashboardet ikke laster).
 
+**Fase 7 (fart):**
+
+- **Ett åpningskall:** `dashBoot` (Code.gs) samler register, historiske tall,
+  terskler, snapshots, hendelser og oppfølging. Før var det seks–sju kall.
+  `DASH_API.fetchBoot()` faller tilbake på de gamle kallene mot en eldre
+  Code.gs («unknown action»). Økonomi går fortsatt via den skjermede ruta.
+- **Henting starter i `api.js`** idet fila kjøres (`startTidlig`), altså mens
+  Babel gjør resten av koden klar. `MembersProvider` tar imot med `taTidlig()`.
+- **Korttidsminne i Apps Script:** `dashBoot`, `dashCalendar` og `dashThemes`
+  huskes i `CacheService` i 5 minutter (`dashHusket_`). Hver POST bytter
+  generasjon, så et lagret svar aldri er eldre enn siste lagring. Endres
+  arket for hånd i Google Sheets, kan tallene være opptil 5 minutter gamle.
+- **Minne i nettleseren:** åpningssvaret ligger i `sessionStorage`
+  (`dash.okt.v1`, tømmes når fanen lukkes) og vises med en gang ved ny
+  lasting, merket «oppdaterer …» til de ferske er inne. Import er sperret
+  så lenge. Kalender, Innhold og Vipps husker forrige svar mellom fanebytter
+  (`DASH_API.sist()`). Alt glemmes ved enhver lagring.
+- **Lasteskjerm:** `#__tl_boot` i `index.html` og `<Skjelett/>` i
+  `daylight-app.jsx` er like — endrer du den ene, endre den andre.
+- **Kobling av oppmøte-navn** gir én oppfriskning 4 s etter siste kobling,
+  ikke én pr. navn.
+
 Gjenstår:
 
 - **Oppmøte-samkjøring** — slå sammen dashboardets historiske Spond-aggregat
@@ -141,7 +163,7 @@ Gjenstår:
 
 - `fetchDash()` → register + økonomi fra `/api` (Sheets via Apps Script).
 - `grade()` / `undoLast()` / `importRoster()` / `importOkonomi()` → skriving.
-- `fetchKpis()` → historiske oppmøte-/historikk-aggregater fra arket `dash_historikk`.
+- `fetchBoot()` → alt ved åpning i ett kall, inkl. historiske oppmøte-/historikk-aggregater fra arket `dash_historikk`.
   Medlemsbaserte tall (antall, kategori, kjønn, belte, alder, geografi,
   pris/MRR) regnes live fra registeret i `mergeLiveKpis()` (daylight-app.jsx),
   så de stemmer med faktisk medlemstall.
@@ -191,4 +213,3 @@ dashboardet enten utilgjengelig eller utilstrekkelig beskyttet.
 | `trends-app.jsx` | Trender: kontrollstripe, KPI-kort, semester-overlay |
 | `data-tab.jsx` | Data-fanen: innstillinger, import, om dataene |
 | `settings-panels.jsx` | Terskler, snapshots og hendelser (seksjoner i Data) |
-| `tweaks-panel.jsx` | Tema-justering (font/farge/avrunding) |

@@ -1,25 +1,6 @@
 /* Daylight dashboard — light, soft, rounded */
 const { useState, useEffect } = React;
 
-const FONTS = {
-  'Plus Jakarta Sans': "'Plus Jakarta Sans', system-ui, sans-serif",
-  'Poppins': "'Poppins', system-ui, sans-serif",
-  'Figtree': "'Figtree', system-ui, sans-serif",
-  'Onest': "'Onest', system-ui, sans-serif",
-};
-const ACCENTS = ['#7B6EF6', '#F2825F', '#4F9BEA', '#34B98C', '#B06FD6'];
-const BG_TONES = { 'Lavendel': '#F4F3FB', 'Krem': '#F8F5F0', 'Kjølig': '#EFF3F8' };
-
-// Tweaks-panelet styrer bare TEMA nå. «I dag»-tersklene bodde her, altså i
-// hver enkelt nettleser — de ligger i dash_settings (Sheets) og redigeres i
-// Innstillinger (⚙ i topplinja).
-const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
-  "font": "Plus Jakarta Sans",
-  "accent": "#7B6EF6",
-  "bgTone": "Lavendel",
-  "radius": 1
-}/*EDITMODE-END*/;
-
 function hexA(hex, a) {
   const h = hex.replace('#', '');
   const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
@@ -321,7 +302,6 @@ function mergeLiveKpis(kpis, members, departed){
 }
 
 function App() {
-  const [tw, setTweak] = useTweaks(TWEAK_DEFAULTS);
   const [tab, setTab] = useState(tabFromHash);
   // Fanens parametre (Trender: periode, sammenligning, gruppe) bor i hashen,
   // ikke i state alene — da kan en visning deles som lenke.
@@ -332,13 +312,14 @@ function App() {
   // Medlemsprofilen bodde i «I dag»-fanen. Nå ligger den her, slik at ethvert
   // medlemsnavn i dashboardet kan åpne den samme profilen (se MemberOpenCtx).
   const [profilId, setProfilId] = useState(null);
-  const [snapshots, setSnapshots] = useState(null);
   // Umatchede oppmøterader sier lite alene — 40 rader kan være to personer.
   // Antall NAVN er det man faktisk skal rydde i, og det er samme kilde som
   // avstemmingen bruker.
   const [umatchedeNavn, setUmatchedeNavn] = useState(null);
-  const staticKpis = useKpis();
-  const { members, meta, access, okonomi, live, departed, settings, events, actions, kategoriBytter } = useMembers();
+  // Historiske tall og snapshots følger åpningssvaret (ett kall, se
+  // MembersProvider) — de hadde hvert sitt kall før.
+  const { members, meta, access, okonomi, live, departed, settings, events, actions, kategoriBytter,
+    historikk: staticKpis, snapshots, fersk, loadError } = useMembers();
   // Tersklene kommer fra dash_settings. Svarer ikke Sheets (gammel backend,
   // manglende ark, nettfeil) faller vi tilbake på standardverdiene og sier
   // fra i topplinja — tallene i «I dag» skal aldri være et mysterium.
@@ -373,37 +354,29 @@ function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Snapshots brukes av KPI-kortene i Trender. Feiler kallet (eldre backend,
-  // arket mangler) blir det en tom liste, og kortene viser «—» i stedet for
-  // et tall vi ikke har dekning for.
+  // Lasteskjermen i index.html (#__tl_boot) står til appen har tegnet seg —
+  // enten skjelettet under eller det ferdige dashboardet.
   useEffect(() => {
-    let levende = true;
-    Promise.resolve().then(() => actions.fetchSnapshots())
-      .then(l => { if (levende) setSnapshots(l || []); })
-      .catch(() => { if (levende) setSnapshots([]); });
-    return () => { levende = false; };
+    const boot = document.getElementById('__tl_boot');
+    if (boot) boot.remove();
   }, []);
 
   // Bare styre — lista inneholder rå oppmøte-navn (også barns), og de skal
   // ikke hentes til en nettleser som ikke får se dem.
+  // Tallet følger nå med åpningssvaret (live.unmatchedNavn). Det egne kallet
+  // under er bare reserve mot en eldre Code.gs uten feltet.
+  const navnFraLive = live && typeof live.unmatchedNavn === 'number' ? live.unmatchedNavn : null;
   useEffect(() => {
     if (!isStyre) { setUmatchedeNavn(null); return undefined; }
+    if (navnFraLive != null) { setUmatchedeNavn(navnFraLive); return undefined; }
+    if (!live) return undefined;
     let levende = true;
     Promise.resolve().then(() => actions.unmatchedAttendance())
       .then(l => { if (levende) setUmatchedeNavn(Array.isArray(l) ? l.length : null); })
       .catch(() => { if (levende) setUmatchedeNavn(null); });
     return () => { levende = false; };
-  }, [isStyre]);
+  }, [isStyre, navnFraLive, !!live]);
 
-  useEffect(() => {
-    const r = document.documentElement.style;
-    r.setProperty('--font', FONTS[tw.font] || FONTS['Plus Jakarta Sans']);
-    r.setProperty('--accent', tw.accent);
-    r.setProperty('--accent-soft', hexA(tw.accent, 0.16));
-    r.setProperty('--accent-bg', hexA(tw.accent, 0.10));
-    r.setProperty('--bg', BG_TONES[tw.bgTone] || BG_TONES.Lavendel);
-    r.setProperty('--rscale', tw.radius);
-  }, [tw]);
 
   const byIdMedlem = {}; (members || []).forEach(m => { byIdMedlem[m.id] = m; });
   const memberOpen = {
@@ -434,7 +407,7 @@ function App() {
         <div className="dim" style={{fontSize:13, marginTop:6}}>{kpisFeil}. Sjekk at Code.gs er oppdatert i Apps Script, og last siden på nytt.</div>
         <button className="btn primary sm" style={{marginTop:12}} onClick={()=>location.reload()}>Last på nytt</button>
       </div>
-    : <div style={{padding:40, color:'#9290A6'}}>Laster…</div>;
+    : <Skjelett/>;
   // Identitetsbro: umatchede oppmøter er én rot bak feil i leaderboard, oppmøte
   // OG konvertering. Gjør den til en tydelig inngang, ikke en boks nederst.
   const unmatched = (live && live.unmatched) ? live.unmatched : 0;
@@ -532,6 +505,16 @@ function App() {
                 </span>
               );
             })()}
+            {/* Tallene på skjermen er husket fra forrige lasting i denne fanen. */}
+            {!fersk && (
+              <span className="pill" role="status" style={{color:'var(--muted)'}}
+                title={loadError
+                  ? 'Fikk ikke hentet ferske tall: ' + loadError + '. Viser tallene fra forrige lasting.'
+                  : 'Viser tallene fra forrige lasting mens de ferske hentes.'}>
+                <span className={'sw' + (loadError ? '' : ' blinker')} style={{background: loadError ? 'var(--coral)' : 'var(--muted)'}}/>
+                {loadError ? 'ikke oppdatert' : 'oppdaterer …'}
+              </span>
+            )}
             {standardTerskler && (
               <span className="pill" style={{color:'var(--muted)'}}
                 title="Fikk ikke lest tersklene fra Sheets (dash_settings). «I dag»-listene bruker standardverdiene så lenge.">
@@ -559,19 +542,42 @@ function App() {
           checkins={kpis.totals.totalCheckins + liveSince(kpis, live).total}
           okter={kpis.totals.sessionsTracked + liveSessionsSince(kpis, live)}/>}
       </main>
-      <TweaksPanel>
-        <TweakSection label="Typografi" />
-        <TweakSelect label="Font" value={tw.font} options={Object.keys(FONTS)} onChange={v=>setTweak('font', v)} />
-        <TweakSection label="Farge & form" />
-        <TweakColor label="Aksentfarge" value={tw.accent} options={ACCENTS} onChange={v=>setTweak('accent', v)} />
-        <TweakRadio label="Bakgrunn" value={tw.bgTone} options={Object.keys(BG_TONES)} onChange={v=>setTweak('bgTone', v)} />
-        <TweakSlider label="Avrunding" value={tw.radius} min={0.5} max={1.5} step={0.1} onChange={v=>setTweak('radius', v)} />
-      </TweaksPanel>
       {profilMedlem && <MemberProfile member={profilMedlem} onClose={()=>setProfilId(null)}/>}
       <BunnMeny tabs={visibleTabs} aktiv={effTab} onVelg={velgFane}
         merAapen={merAapen} onMer={()=>setMerAapen(v=>!v)}/>
     </div>
     </MemberOpenCtx.Provider>
+  );
+}
+
+// Lasteskjerm: rammen med grå plassholdere, så siden ikke er tom mens
+// tallene hentes. Samme oppsett som den statiske i index.html (#__tl_boot),
+// slik at overgangen fra «koden lastes» til «tallene hentes» ikke synes.
+function Skjelett() {
+  return (
+    <div className="app" aria-busy="true">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-badge">BJJ</div>
+          <div>
+            <div className="brand-title">bodø jiu jitsu</div>
+            <div className="brand-meta">klubbpanel · sia 2016</div>
+          </div>
+        </div>
+        <div className="nav">
+          {TABS.slice(0, 5).map(x => <button key={x.id} disabled><span className="dot"/>{x.label}</button>)}
+        </div>
+      </aside>
+      <main className="main">
+        <div className="topbar"><div>
+          <div className="crumbs">dashboard</div>
+          <h1 className="h1">Henter tall …</h1>
+        </div></div>
+        <div className="grid-4">{[0,1,2,3].map(i => <div key={i} className="skj" style={{height:124}}/>)}</div>
+        <div className="skj" style={{height:260, marginTop:30}}/>
+        <div className="skj" style={{height:180, marginTop:16}}/>
+      </main>
+    </div>
   );
 }
 
@@ -770,7 +776,9 @@ const GROUP_LABEL = DASH_GRUPPE_LABEL;
 // siden et tema faktisk ble trent.
 function Innhold({ q, onEndreQ }){
   const { actions } = useMembers();
-  const [data, setData] = useState(null);
+  // Forrige svar vises med en gang (ingen «Laster …» ved fanebytte); det
+  // ferske hentes uansett og erstatter det.
+  const [data, setData] = useState(() => (DASH_API.sist ? DASH_API.sist('themes') : null));
   const [err, setErr] = useState('');
   // Søket i øktlista styres herfra, så et klikk i ordskyen kan fylle det.
   const [sok, setSok] = useState('');
@@ -783,7 +791,7 @@ function Innhold({ q, onEndreQ }){
   const p = (q && q.p) || '4u';
   const gruppe = (q && q.g) || 'alle';
 
-  if (err) return <div className="dim" style={{padding:20}}>Kunne ikke laste tema-balanse: {err}</div>;
+  if (err && !data) return <div className="dim" style={{padding:20}}>Kunne ikke laste tema-balanse: {err}</div>;
   if (!data) return <div className="dim" style={{padding:20}}>Laster tema-balanse…</div>;
   const stripe = onEndreQ && <Kontrollstripe q={{ p, g: gruppe }} onEndre={onEndreQ} vis={['p','g']} />;
   if (!data.okter) return (
@@ -1408,7 +1416,7 @@ function Okonomi({ kpis, charts }) {
   // to grafer over samme tall som ikke var sammenlignbare.
   const [samletMnd, setSamletMnd] = useState(24);
   // Vipps-utsalg (merch) — lastes separat via samme styre-skjermede rute.
-  const [vipps, setVipps] = useState(null);
+  const [vipps, setVipps] = useState(() => (DASH_API.sist ? DASH_API.sist('vipps') : null));
   const [vImpOpen, setVImpOpen] = useState(false);
   const [vStream, setVStream] = useState('butikk');
   const loadVipps = React.useCallback(() => {
@@ -1416,7 +1424,7 @@ function Okonomi({ kpis, charts }) {
     // cachet api.js enn jsx-ene (script-tag vs. Babel-fetch caches ulikt).
     // Uten denne vakta krasjer hele fanen på DASH_API.fetchVipps is not a function.
     if (typeof DASH_API.fetchVipps !== 'function') { setVipps({ months: [], products: [] }); return; }
-    DASH_API.fetchVipps().then(setVipps).catch(()=>setVipps({ months: [], products: [] }));
+    DASH_API.fetchVipps().then(setVipps).catch(()=>setVipps(v => v || { months: [], products: [] }));
   }, []);
   useEffect(() => { loadVipps(); }, [loadVipps]);
   const ok = okonomi;

@@ -170,6 +170,7 @@ function doPost(e) {
 
 function handle(e, method) {
   let laas = null;
+  let handling_ = '';
   try {
     const params = (e && e.parameter) || {};
     let body = {};
@@ -177,6 +178,7 @@ function handle(e, method) {
       try { body = JSON.parse(e.postData.contents); } catch (err) { body = {}; }
     }
     const action = params.action || body.action;
+    handling_ = action;
     const token  = params.token  || body.token;
     // Innlogget e-post, satt av Cloudflare-proxyen fra Access — ikke av
     // nettleseren. Dette er «endret av» i innstillinger og oppfølging.
@@ -215,6 +217,8 @@ function handle(e, method) {
       case 'bmSetWeekGoal':   return json({ ok: true, data: bmSetWeekGoal(body.user, body.program, body.week, body.value) });
       // Klubbdashboard (/dashboard)
       case 'dashList':          return json({ ok: true, data: dashList() });
+      // Alt dashboardet trenger ved åpning, i ett svar (se dashBoot).
+      case 'dashBoot':          return dashHusket_('dashBoot', dashBoot);
       case 'dashHistorikk':    return json({ ok: true, data: dashHistorikkHent() });
       case 'dashGrade':         return json({ ok: true, data: dashGrade(body.events) });
       case 'dashUndoLast':      return json({ ok: true, data: dashUndoLast(body.memberId) });
@@ -227,9 +231,9 @@ function handle(e, method) {
       case 'dashCleanupList':   return json({ ok: true, data: dashCleanupList(params.from || body.from, params.to || body.to) });
       case 'dashCleanupApply':  return json({ ok: true, data: dashCleanupApply(body.deleteIds, body.clearIds) });
       case 'dashIgnoreName':    return json({ ok: true, data: dashIgnoreName(body.name, body.on) });
-      case 'dashThemes':        return json({ ok: true, data: dashThemes() });
+      case 'dashThemes':        return dashHusket_('dashThemes', dashThemes);
       case 'dashMemberInnhold': return json({ ok: true, data: dashMemberInnhold(params.memberId || body.memberId) });
-      case 'dashCalendar':      return json({ ok: true, data: dashCalendar() });
+      case 'dashCalendar':      return dashHusket_('dashCalendar', dashCalendar);
       // Økonomi — egen handling, skjermes av functions/dashboard/okonomi.js
       case 'dashOkonomiList':   return json({ ok: true, data: { okonomi: { months: dashReadOkonomi() } } });
       case 'dashImportOkonomi': return json({ ok: true, data: dashImportOkonomi(body.months) });
@@ -256,6 +260,10 @@ function handle(e, method) {
   } catch (err) {
     return json({ ok: false, error: String((err && err.message) || err) });
   } finally {
+    // Enhver skriving gjør det lagrede dashboard-svaret utdatert. Skjer i
+    // finally, så også en skriving som feilet halvveis nullstiller minnet.
+    // (Fotball-appens bm*-handlinger rører ikke dashboardets tall.)
+    if (method === 'POST' && !/^bm/.test(String(handling_ || ''))) dashCacheNullstill_();
     if (laas) laas.releaseLock();
   }
 }
@@ -622,6 +630,94 @@ function _setupAttendanceMemberId() {
 }
 
 // ─── Dashboard (/dashboard) ────────────────────────────────────────
+
+// Alt dashboardet trenger når det åpnes, i ÉTT svar. Før hentet nettleseren
+// seks–sju ting hver for seg, og hvert kall til Apps Script koster et sekund
+// eller mer bare i oppstart. De valgfrie delene feiler mykt (null), slik de
+// gjorde som egne kall: et manglende ark skal ikke svartlegge dashboardet.
+// Økonomi er IKKE med — den går bare via den styre-skjermede ruta.
+function dashBoot() {
+  const valgfri = function (fn) { try { return fn(); } catch (e) { return null; } };
+  return {
+    dash: dashList(),
+    historikk: valgfri(dashHistorikkHent),
+    settings: valgfri(dashSettingsGet),
+    snapshots: valgfri(dashSnapshotsList),
+    events: valgfri(dashEventsList),
+    followup: valgfri(dashFollowupList),
+  };
+}
+
+// ─── Korttidsminne for tunge lesesvar ──────────────────────────────
+// dashBoot, dashCalendar og dashThemes leser og regner over hele oppmøtet
+// hver gang. Svaret huskes i noen minutter (CacheService), så neste som
+// åpner dashboardet får det med en gang.
+//
+// Aldri utdatert etter en lagring: hver POST bytter «generasjon»
+// (dashCacheNullstill_), og et svar leses bare under den generasjonen det
+// ble laget i. Et svar som ble regnet ut MENS noen lagret, havner under den
+// gamle generasjonen og blir aldri lest.
+// Endres arket for hånd i Google Sheets, kan dashboardet vise gamle tall i
+// opptil DASH_CACHE_SEK sekunder.
+// Alt her er «beste forsøk»: feiler minnet, regnes svaret ut som før.
+const DASH_CACHE_SEK = 300;
+// CacheService tar maks 100 kB pr. nøkkel. Svaret pakkes (gzip + base64, ren
+// ASCII) og deles i biter under grensen.
+const DASH_CACHE_BIT = 90000;
+const DASH_CACHE_MAKS_BITER = 40;
+
+function dashCacheGen_() {
+  try { return CacheService.getScriptCache().get('dashGen') || '0'; } catch (e) { return ''; }
+}
+function dashCacheNullstill_() {
+  try { CacheService.getScriptCache().put('dashGen', String(new Date().getTime()), 21600); } catch (e) { /* beste forsøk */ }
+}
+function dashCacheLes_(navn, gen) {
+  if (!gen) return null;
+  try {
+    const c = CacheService.getScriptCache();
+    const p = navn + ':' + gen + ':';
+    const n = Number(c.get(p + 'n'));
+    if (!n || n > DASH_CACHE_MAKS_BITER) return null;
+    const nokler = [];
+    for (let i = 0; i < n; i++) nokler.push(p + i);
+    const biter = c.getAll(nokler);
+    let pakket = '';
+    for (let i = 0; i < n; i++) {
+      if (biter[nokler[i]] == null) return null;   // en bit er utløpt — regn ut på nytt
+      pakket += biter[nokler[i]];
+    }
+    const tekst = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(pakket), 'application/x-gzip'))
+      .getDataAsString('UTF-8');
+    return tekst && tekst.charAt(0) === '{' ? tekst : null;
+  } catch (e) { return null; }
+}
+function dashCacheSkriv_(navn, gen, tekst) {
+  if (!gen) return;
+  try {
+    const pakket = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(tekst, 'application/json')).getBytes());
+    const n = Math.ceil(pakket.length / DASH_CACHE_BIT);
+    if (!n || n > DASH_CACHE_MAKS_BITER) return;
+    const p = navn + ':' + gen + ':';
+    const biter = {};
+    for (let i = 0; i < n; i++) biter[p + i] = pakket.substr(i * DASH_CACHE_BIT, DASH_CACHE_BIT);
+    biter[p + 'n'] = String(n);
+    CacheService.getScriptCache().putAll(biter, DASH_CACHE_SEK);
+  } catch (e) { /* beste forsøk */ }
+}
+// Ferdig svar for en lesehandling: fra minnet når det finnes, ellers regnet
+// ut og lagt i minnet. Svaret må være et objekt (JSON som starter med «{»).
+function dashHusket_(navn, fn) {
+  const gen = dashCacheGen_();
+  let tekst = dashCacheLes_(navn, gen);
+  if (!tekst) {
+    tekst = JSON.stringify(fn());
+    dashCacheSkriv_(navn, gen, tekst);
+  }
+  return ContentService
+    .createTextOutput('{"ok":true,"data":' + tekst + '}')
+    .setMimeType(ContentService.MimeType.JSON);
+}
 
 function dashList() {
   return { members: dashReadMembers().map(dashMaskMember_), meta: dashGetMeta(), live: dashLiveOppmote(),
@@ -1485,6 +1581,10 @@ function dashLiveOppmote() {
   // ikke data så langt tilbake» — ikke forveksles.
   let attFrom = '';
   let unmatched = 0;
+  // Antall forskjellige NAVN bak de umatchede radene — samme utvalg som
+  // dashUnmatchedAttendance. Bare tallet sendes (merket på Data-fanen), så
+  // dashboardet slipper et eget kall, og ingen navn når ikke-styre.
+  const umatchedeNavn = {};
   // Pr. gruppe (økttype), så Trender kan filtrere toppliste og medlemstrend
   // på gruppe. Spond-historikken har ingen gruppe og er derfor ikke med her.
   const memberGruppeWeekly = {};   // { memberId: { gruppe: { mandag: n } } }
@@ -1503,7 +1603,7 @@ function dashLiveOppmote() {
     const date = s ? s.date : '';
     const id = a.memberId || dashResolveMemberId(a.memberName, idx);
     if (!id) {
-      if (!idx.ignored[a.memberName.toLowerCase().trim()]) unmatched++;
+      if (!idx.ignored[a.memberName.toLowerCase().trim()]) { unmatched++; umatchedeNavn[a.memberName] = true; }
       return;
     }
     if (!ISO_DATE.test(date)) return;               // økta finnes ikke lenger
@@ -1569,6 +1669,7 @@ function dashLiveOppmote() {
     .sort((a, b) => b.deltatt - a.deltatt);
 
   return { weekly: weekly, total: total, sessions: sessCount, leaderboard: leaderboard, maxDate: maxDate, unmatched: unmatched,
+    unmatchedNavn: Object.keys(umatchedeNavn).length,
     kategoriWeekly: kategoriWeekly, memberWeekly: memberWeekly,
     memberGruppeWeekly: memberGruppeWeekly, kategoriGruppeWeekly: kategoriGruppeWeekly,
     memberHistWeekly: memberHistWeekly,
@@ -2537,7 +2638,7 @@ function dashSnapshotNow() { return dashTakeSnapshot_(); }
 function dashSnapshotWeekly() {
   const laas = LockService.getScriptLock();
   laas.waitLock(60000);
-  try { return dashTakeSnapshot_(); } finally { laas.releaseLock(); }
+  try { return dashTakeSnapshot_(); } finally { dashCacheNullstill_(); laas.releaseLock(); }
 }
 
 // Kjør manuelt én gang fra editoren. Fjerner en eventuell eksisterende
