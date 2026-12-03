@@ -3,6 +3,22 @@
 
 const { useState, useEffect, useMemo, useRef } = React;
 
+// =============== FORKLARING VED TRYKK ===============
+// ⓘ som viser forklaringen når man trykker. Forklaringene lå i «hold musa
+// over»-tekster (title), og de finnes ikke på mobil.
+function Info({ children, label }) {
+  const [apen, setApen] = useState(false);
+  if (!children) return null;
+  return (
+    <>
+      <button type="button" className="info-knapp" aria-expanded={apen} aria-label={label || 'Forklaring'}
+        onClick={e => { e.stopPropagation(); setApen(v => !v); }}>ⓘ</button>
+      {apen && <div className="info-tekst" onClick={e => e.stopPropagation()}>{children}</div>}
+    </>
+  );
+}
+window.Info = Info;
+
 // =============== UTILS ===============
 const fmtN = (n) => new Intl.NumberFormat('nb-NO').format(Math.round(n));
 const fmtKr = (n) => new Intl.NumberFormat('nb-NO').format(Math.round(n)) + ' kr';

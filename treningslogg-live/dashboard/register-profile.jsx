@@ -278,15 +278,8 @@ function MemberProfile({ member, onClose }){
           </div>
         </div>
 
-        {/* Personlig dashboard: trend, gruppemiks og innholdsprofil. Bak en
-            feilgrense, så en feil her aldri blanker hele dashboardet. */}
-        <KortFeilgrense key={member.id}>
-          {typeof window.MemberDash === 'function'
-            ? <window.MemberDash member={member} live={live}/>
-            : <div className="so-card muted" style={{fontSize:12.5}}>Trend og innholdsprofil ble ikke lastet. Last siden på nytt (Ctrl/Cmd+Shift+R).</div>}
-        </KortFeilgrense>
-
-        {/* Belt panel */}
+        {/* Belte og graderingsknapper står ØVERST: gradering er det vanligste
+            man gjør i profilen, og lå før under to store kort. */}
         <div className="so-card">
           <div className="so-card-h">
             <span>Belte & gradering</span>
@@ -304,7 +297,19 @@ function MemberProfile({ member, onClose }){
             <button className="btn outline sm" onClick={()=>setDlg('belte')}>Gi nytt belte</button>
             <button className="btn ghost sm" onClick={angreSiste} disabled={!sisteGradering}>Angre siste</button>
           </div>
-          <div className="so-card-h" style={{marginTop:20,marginBottom:10}}>
+        </div>
+
+        {/* Personlig dashboard: trend, gruppemiks og innholdsprofil. Bak en
+            feilgrense, så en feil her aldri blanker hele dashboardet. */}
+        <KortFeilgrense key={member.id}>
+          {typeof window.MemberDash === 'function'
+            ? <window.MemberDash member={member} live={live}/>
+            : <div className="so-card muted" style={{fontSize:12.5}}>Trend og innholdsprofil ble ikke lastet. Last siden på nytt (Ctrl/Cmd+Shift+R).</div>}
+        </KortFeilgrense>
+
+        {/* Historikk — eget kort under trend og innhold */}
+        <div className="so-card">
+          <div className="so-card-h" style={{marginBottom:10}}>
             <span>Historikk</span>
             {fuMine.length>0 && <span className="muted" style={{fontSize:11}}>gradering + oppfølging</span>}
           </div>

@@ -397,8 +397,10 @@ function TrendKort({ label, verdi, forrige, format, enhet, serie, hint, onKlikk,
   const opp = d > 0, ned = d < 0;
   return (
     <div className={'kpi-tile' + (onKlikk ? ' klikkbar' : '')}
-      onClick={onKlikk} title={hint || ''} role={onKlikk ? 'button' : undefined}>
-      <div className="label">{label}</div>
+      onClick={onKlikk} role={onKlikk ? 'button' : undefined}>
+      <div className="label" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 4 }}>
+        <span>{label}</span><Info label={'Forklaring: ' + label}>{hint}</Info>
+      </div>
       <div className="value">{vis}{enhet && verdi != null && <span className="unit">{enhet}</span>}</div>
       <div className="delta" style={{ color: opp ? 'var(--green-ink)' : ned ? 'var(--coral-ink)' : 'var(--muted)' }}>
         {harDelta

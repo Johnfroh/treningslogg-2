@@ -309,6 +309,10 @@ function App() {
   // Står det en gruppe i lenka, vinner den.
   const [hashQ, setHashQ] = useState(() => ({ ...lagretGruppe(), ...hashDeler().q }));
   const [merAapen, setMerAapen] = useState(false);
+  // Forklaringen til et merke i topplinja (ferskhet, terskler …). Lå i
+  // «hold musa over»-tekst, som ikke finnes på mobil — nå vises den ved trykk.
+  const [merkeTips, setMerkeTips] = useState(null);
+  const visTips = (id, tekst) => setMerkeTips(t => (t && t.id === id ? null : { id, tekst }));
   // Medlemsprofilen bodde i «I dag»-fanen. Nå ligger den her, slik at ethvert
   // medlemsnavn i dashboardet kan åpne den samme profilen (se MemberOpenCtx).
   const [profilId, setProfilId] = useState(null);
@@ -474,6 +478,7 @@ function App() {
             <h1 className="h1">{tabLabel} <small>oppdatert {fmtDateTime(lastUpdated)}</small></h1>
           </div>
           <div className="topbar-pills">
+            <MedlemSok members={members} onVelg={memberOpen.open}/>
             {isStyre && unmatched>0 && (
               <button className="pill" onClick={gotoReconcile}
                 title={'Oppmøte-navn som ikke er koblet til medlemsregisteret. '
@@ -500,9 +505,10 @@ function App() {
                 + (periode ? `\n\nPeriode: ${periode}` : '')
                 + `\nCheck-ins: ${fmtN(kpis.totals.totalCheckins + liveSince(kpis, live).total)}`;
               return (
-                <span className="pill" title={tip} style={{borderColor:color, color:tekstFarge, fontWeight:weight}}>
+                <button type="button" className="pill pill-knapp" title={tip} aria-expanded={!!(merkeTips && merkeTips.id==='fersk')}
+                  onClick={()=>visTips('fersk', tip)} style={{borderColor:color, color:tekstFarge, fontWeight:weight}}>
                   <span className="sw" style={{background:color}}/>{txt}
-                </span>
+                </button>
               );
             })()}
             {/* Tallene på skjermen er husket fra forrige lasting i denne fanen. */}
@@ -516,10 +522,11 @@ function App() {
               </span>
             )}
             {standardTerskler && (
-              <span className="pill" style={{color:'var(--muted)'}}
+              <button type="button" className="pill pill-knapp" style={{color:'var(--muted)'}}
+                onClick={()=>visTips('terskler', 'Fikk ikke lest tersklene fra Sheets (dash_settings). «I dag»-listene bruker standardverdiene så lenge.')}
                 title="Fikk ikke lest tersklene fra Sheets (dash_settings). «I dag»-listene bruker standardverdiene så lenge.">
                 <span className="sw" style={{background:'var(--muted)'}}/>bruker standardterskler
-              </span>
+              </button>
             )}
             {/* Én inngang for alt: årsrapport og månedsrapport er nå
                 forhåndsvalg i rapportbyggeren, ikke to faste knapper. */}
@@ -529,6 +536,12 @@ function App() {
               title="Innstillinger — terskler, snapshots og hendelser ligger i Data-fanen">⚙</button>
           </div>
         </div>
+        {merkeTips && (
+          <div className="merke-tips" role="note">
+            <span>{merkeTips.tekst}</span>
+            <button type="button" className="btn ghost xs" aria-label="Lukk forklaring" onClick={()=>setMerkeTips(null)}>✕</button>
+          </div>
+        )}
         {effTab==='idag' && <Today members={members} live={live} thresholds={terskler} q={hashQ} onEndreQ={endreQ}/>}
         {effTab==='trender' && <Trender kpis={kpis} charts={charts} live={live} members={members} kategoriBytter={kategoriBytter}
           events={events} snapshots={snapshots} departed={departed}
@@ -547,6 +560,62 @@ function App() {
         merAapen={merAapen} onMer={()=>setMerAapen(v=>!v)}/>
     </div>
     </MemberOpenCtx.Provider>
+  );
+}
+
+// Medlemssøk i topplinja — finn en person fra hvilken som helst fane og åpne
+// profilen. Før fantes søk bare under Medlemmer. Barn står som «Fornavn E.»
+// (maskert), og er søkbare slik.
+const SOK_MAKS = 8;
+function MedlemSok({ members, onVelg }) {
+  const [q, setQ] = useState('');
+  const [aapen, setAapen] = useState(false);
+  const [valgt, setValgt] = useState(0);
+  const s = q.trim().toLowerCase();
+  const treff = React.useMemo(() => {
+    if (!s || !members) return [];
+    const ut = [], inni = [];
+    for (const m of members) {
+      const navn = String(m.navn || '').toLowerCase();
+      // Treff på starten av et navneledd først («an» → Anders før Johan).
+      if (navn.split(/\s+/).some(d => d.startsWith(s)) || navn.startsWith(s)) ut.push(m);
+      else if (navn.includes(s) || String(m.epost || '').toLowerCase().includes(s)) inni.push(m);
+    }
+    const etterNavn = (a, b) => String(a.navn).localeCompare(String(b.navn), 'nb');
+    return ut.sort(etterNavn).concat(inni.sort(etterNavn)).slice(0, SOK_MAKS);
+  }, [s, members]);
+  if (!members || !members.length) return null;
+  const velg = (m) => { if (!m) return; setQ(''); setAapen(false); onVelg(m.id); };
+  const tast = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setValgt(v => Math.min(treff.length - 1, v + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setValgt(v => Math.max(0, v - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); velg(treff[valgt]); }
+    else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); }
+  };
+  return (
+    <div className="msok">
+      <span className="mag" aria-hidden="true">⌕</span>
+      <input type="search" value={q} placeholder="Finn medlem …" aria-label="Finn medlem"
+        role="combobox" aria-expanded={aapen && !!s} aria-controls="msok-liste" aria-autocomplete="list"
+        onChange={e => { setQ(e.target.value); setValgt(0); setAapen(true); }}
+        onFocus={() => setAapen(true)}
+        // Forsinket, så et klikk på et treff rekker å registreres først.
+        onBlur={() => setTimeout(() => setAapen(false), 150)}
+        onKeyDown={tast}/>
+      {aapen && s && (
+        <div className="msok-liste" id="msok-liste" role="listbox">
+          {treff.length === 0 && <div className="msok-tom">Ingen treff på «{q.trim()}»</div>}
+          {treff.map((m, i) => (
+            <button type="button" key={m.id} role="option" aria-selected={i === valgt}
+              className={i === valgt ? 'on' : ''} onMouseEnter={() => setValgt(i)}
+              onMouseDown={e => e.preventDefault()} onClick={() => velg(m)}>
+              <strong>{m.navn}</strong>
+              <span>{m.kategori}{m.grading && m.grading.current ? ' · ' + m.grading.current.belt : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
