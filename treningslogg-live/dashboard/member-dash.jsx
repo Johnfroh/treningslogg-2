@@ -246,21 +246,23 @@ function MdSparring({ s, okter }) {
     </div>
   );
 }
-// Teknikker treneren har skrevet som egne tags, under hovedemnet de hører til.
+// Teknikker treneren har skrevet som egne tags, og hovedemnene de sto sammen
+// med på øktene medlemmet var på. Ingen fast kobling — bare det som er ført.
 function MdTeknikker({ teknikker }) {
   if (!teknikker || !teknikker.length) return null;
-  const per = {};
-  teknikker.forEach(t => { (per[t.forelder] || (per[t.forelder] = [])).push(t); });
+  const et = k => (window.igEtikett ? igEtikett(k) : k).toLowerCase();
   return (
     <div style={{ marginTop: 14 }}>
       <div className="kv-h"><span>Teknikker</span></div>
-      {Object.keys(per).sort((a, b) => per[b].reduce((s, x) => s + x.antall, 0) - per[a].reduce((s, x) => s + x.antall, 0)).map(f => (
-        <div key={f} style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 4 }}>
-          <strong>{(window.igEtikett ? igEtikett(f) : f)}:</strong>{' '}
-          {per[f].map(t => `${t.tag} (${t.antall})`).join(' · ')}
-        </div>
-      ))}
-      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>Tallet er antall økter medlemmet har vært på.</div>
+      {teknikker.map(t => {
+        const med = Object.keys(t.med || {}).sort((a, b) => t.med[b] - t.med[a]);
+        return (
+          <div key={t.tag} style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 4 }}>
+            <strong>{t.tag}</strong> <span className="tabular">· {t.antall} {t.antall === 1 ? 'økt' : 'økter'}</span>
+            {med.length > 0 && <span style={{ color: 'var(--muted)' }}> — sammen med {med.map(h => `${et(h)} ${t.med[h]}`).join(' · ')}</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -37,9 +37,9 @@ function igUkenr(mandag) {
 /* ---------- A: Tema-ukekart ---------- */
 // okter = alle økter i valgt gruppe (hele historikken) — «sist trent» skal
 // se så langt tilbake som det finnes data, kartet viser de siste 12 ukene.
-// Hovedemnene en økt teller under. Code.gs sender «kjerne» (hovedemner inkl.
-// de teknikk-tagene peker på: kimura → submissions). Eldre backend: bare tags.
-const igTemaer = (o) => (o && (o.kjerne || o.tags)) || [];
+// Temaene på en økt. Et hovedemne teller bare når det selv er valgt — teknikk-
+// tags er uavhengige (se TemaKoblinger).
+const igTemaer = (o) => (o && o.tags) || [];
 
 function TemaUkekart({ okter }) {
   const smal = useSmal();
@@ -338,49 +338,85 @@ function SparringPerGruppe({ okter }) {
   );
 }
 
-// Teknikkene trenerne har skrevet som egne tags, samlet under hovedemnet de
-// hører til (forelder-kartet kommer fra Code.gs). Trykk på en teknikk → øktene.
-function TeknikkerPerEmne({ okter, forelder }) {
-  const [valgt, setValgt] = React.useState(null);
-  const per = {};
-  (okter || []).forEach(o => (o.tags || []).forEach(t => {
-    const f = forelder && forelder[t];
-    if (!f) return;
-    const e = per[f] || (per[f] = {});
-    e[t] = (e[t] || 0) + 1;
+// Hva trenes sammen: teknikk-tags (kimura, lassoguard …) hører ikke fast til
+// ett hovedemne. Her vises hvor ofte de står på samme økt som et hovedemne —
+// sett fra hovedemnet («passing: legdrag 6») eller fra teknikken
+// («lassoguard: guard 4 av 4»). Trykk på en kobling → øktene bak.
+function TemaKoblinger({ okter }) {
+  const [vis, setVis] = React.useState('emne');
+  const [valgt, setValgt] = React.useState(null);   // { a, b }
+  const hovedSett = new Set(IG_POS.concat(IG_ACT)), nivaSett = new Set(IG_NIVA);
+  const emne = {}, tekn = {};   // emne[h] = { n, med:{t:n} } · tekn[t] = { n, med:{h:n} }
+  (okter || []).forEach(o => {
+    const tags = Array.from(new Set(o.tags || []));
+    const hoved = tags.filter(t => hovedSett.has(t));
+    const egne = tags.filter(t => !hovedSett.has(t) && !nivaSett.has(t));
+    hoved.forEach(h => { (emne[h] || (emne[h] = { n: 0, med: {} })).n++; });
+    egne.forEach(t => {
+      const e = tekn[t] || (tekn[t] = { n: 0, med: {} });
+      e.n++;
+      hoved.forEach(h => { e.med[h] = (e.med[h] || 0) + 1; emne[h].med[t] = (emne[h].med[t] || 0) + 1; });
+    });
+  });
+  const liste = (m) => Object.keys(m).map(k => ({ k, n: m[k] })).sort((a, b) => b.n - a.n || a.k.localeCompare(b.k));
+  const rader = vis === 'emne'
+    ? IG_POS.concat(IG_ACT).filter(h => emne[h] && Object.keys(emne[h].med).length)
+        .map(h => ({ k: h, navn: igEtikett(h), n: emne[h].n, med: liste(emne[h].med) }))
+        .sort((a, b) => b.med[0].n - a.med[0].n)
+    : liste(Object.keys(tekn).reduce((o, t) => { o[t] = tekn[t].n; return o; }, {}))
+        .map(x => ({ k: x.k, navn: x.k, n: x.n, med: liste(tekn[x.k].med) }));
+  // Sterkeste kobling til tittelen.
+  let topp = null;
+  Object.keys(tekn).forEach(t => Object.keys(tekn[t].med).forEach(h => {
+    if (!topp || tekn[t].med[h] > topp.n) topp = { t, h, n: tekn[t].med[h] };
   }));
-  const emner = IG_POS.concat(IG_ACT).filter(k => per[k])
-    .map(k => ({ k, tekn: Object.keys(per[k]).map(t => ({ t, n: per[k][t] })).sort((a, b) => b.n - a.n) }))
-    .sort((a, b) => b.tekn.reduce((s, x) => s + x.n, 0) - a.tekn.reduce((s, x) => s + x.n, 0));
-  const rader = valgt ? (okter || []).filter(o => (o.tags || []).indexOf(valgt) >= 0)
+  const navnAv = k => (hovedSett.has(k) ? igEtikett(k) : k);
+  const gravRader = valgt ? (okter || []).filter(o => (o.tags || []).indexOf(valgt.a) >= 0 && (!valgt.b || (o.tags || []).indexOf(valgt.b) >= 0))
     .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
       sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
       verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' })) : [];
-  const topp = emner.length ? emner[0] : null;
+  const harNoe = Object.keys(tekn).length > 0;
   return (
-    <Tile title={topp ? `Mest brukt: ${topp.tekn[0].t} (${topp.tekn[0].n} ${topp.tekn[0].n === 1 ? 'økt' : 'økter'}) under ${igEtikett(topp.k).toLowerCase()}` : undefined}>
-      {emner.length === 0 ? (
+    <Tile title={topp ? `Oftest sammen: ${igEtikett(topp.h).toLowerCase()} + ${topp.t} (${topp.n} ${topp.n === 1 ? 'økt' : 'økter'})` : undefined}>
+      {!harNoe ? (
         <div className="dim" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
-          Ingen teknikker er skrevet som egne tags i perioden. Skriver treneren f.eks. «kimura» eller «lassoguard» i tag-feltet,
-          havner den her under riktig hovedemne.
+          Ingen teknikker er skrevet som egne tags i perioden. Skriver treneren f.eks. «lassoguard» sammen med hovedemnet
+          «passing», vises koblingen her.
         </div>
-      ) : emner.map(e => (
-        <div key={e.k} className="tekn-rad" style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 10, alignItems: 'baseline', padding: '8px 0', borderTop: '1px solid var(--line)' }}>
-          <strong style={{ fontSize: 12.5 }}>{igEtikett(e.k)}</strong>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {e.tekn.map(x => (
-              <button key={x.t} type="button" className="chip tekn-chip" onClick={() => setValgt(x.t)}>
-                {x.t} <span className="dim tabular" style={{ marginLeft: 4 }}>{x.n}</span>
-              </button>
-            ))}
+      ) : (
+        <>
+          <div className="seg" style={{ marginBottom: 10 }}>
+            <button type="button" className={vis === 'emne' ? 'on' : ''} onClick={() => setVis('emne')}>Pr. hovedemne</button>
+            <button type="button" className={vis === 'tekn' ? 'on' : ''} onClick={() => setVis('tekn')}>Pr. teknikk</button>
           </div>
-        </div>
-      ))}
-      {emner.length > 0 && <div className="grav-hint">Tallet er antall økter. Trykk på en teknikk for å se øktene.</div>}
-      {valgt && <GravListe tittel={valgt} under={`${rader.length} ${rader.length === 1 ? 'økt' : 'økter'} i perioden`}
-        seksjoner={[{ navn: 'Økter', rader }]} onClose={() => setValgt(null)} />}
+          {rader.map(r => (
+            <div key={r.k} className="tekn-rad" style={{ display: 'grid', gridTemplateColumns: '170px 1fr', gap: 10, alignItems: 'baseline', padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+              <span style={{ fontSize: 12.5 }}>
+                <button type="button" className="lenke-knapp" style={{ fontWeight: 700, color: 'var(--ink)' }} onClick={() => setValgt({ a: r.k })}>{r.navn}</button>
+                <span className="dim tabular"> · {r.n} {r.n === 1 ? 'økt' : 'økter'}</span>
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {r.med.length === 0 && <span className="dim" style={{ fontSize: 12 }}>ikke sammen med noe hovedemne</span>}
+                {r.med.map(x => (
+                  <button key={x.k} type="button" className="chip tekn-chip" onClick={() => setValgt({ a: r.k, b: x.k })}>
+                    {navnAv(x.k).toLowerCase()} <span className="dim tabular" style={{ marginLeft: 4 }}>{x.n}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="grav-hint">
+            {vis === 'emne'
+              ? 'Tallet er antall økter der teknikken står sammen med hovedemnet. Trykk for å se øktene.'
+              : 'Tallet er antall økter der hovedemnet står sammen med teknikken. Trykk for å se øktene.'}
+          </div>
+        </>
+      )}
+      {valgt && <GravListe tittel={valgt.b ? `${navnAv(valgt.a)} + ${navnAv(valgt.b)}` : navnAv(valgt.a)}
+        under={`${gravRader.length} ${gravRader.length === 1 ? 'økt' : 'økter'} i perioden`}
+        seksjoner={[{ navn: 'Økter', rader: gravRader }]} onClose={() => setValgt(null)} />}
     </Tile>
   );
 }
 
-Object.assign(window, { TeknikkerPerEmne, igTemaer, SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
+Object.assign(window, { TemaKoblinger, igTemaer, SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
