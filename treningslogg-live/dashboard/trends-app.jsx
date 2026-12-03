@@ -29,6 +29,7 @@ const PERIODER = [
   { id: 'semester', navn: 'Semester' },
   { id: '12m', navn: '12 mnd' },
   { id: 'alt', navn: 'Alt' },
+  { id: 'egen', navn: 'Egen periode' },
 ];
 const SAMMENLIGN = [
   { id: 'forrige', navn: 'Forrige periode' },
@@ -85,7 +86,20 @@ function forrigeSemester(key) {
 // med oppmøtedata (`sisteMandag`, fra sisteHeleUke()). Før sluttet de på
 // dagens dato: da ble den påbegynte uka talt som en hel uke, og «siste 4
 // uker» var i praksis 3–4 uker målt mot 4 hele — nedgang nesten hver gang.
-function periodeRange(p, sisteMandag, naa) {
+// Egendefinert periode fra hashen (?p=egen&fra=…&til=…). Mangler eller er en
+// dato ugyldig, brukes de siste 30 dagene. Byttes om hvis fra > til.
+const TR_ISO = /^\d{4}-\d{2}-\d{2}$/;
+function egenSpenn(q, naa) {
+  const idag = trIso(naa || new Date());
+  let til = q && TR_ISO.test(q.til || '') ? q.til : idag;
+  let fra = q && TR_ISO.test(q.fra || '') ? q.fra : trPlussDager(til, -29);
+  if (fra > til) { const x = fra; fra = til; til = x; }
+  const kort = iso => `${Number(iso.slice(8))}.${Number(iso.slice(5, 7))}.${iso.slice(2, 4)}`;
+  return { fra, til, navn: `${kort(fra)}–${kort(til)}`, egen: true };
+}
+
+function periodeRange(p, sisteMandag, naa, q) {
+  if (p === 'egen') return egenSpenn(q, naa);
   const idag = trIso(naa || new Date());
   const sm = sisteMandag || trPlussDager(isoMandag(idag), -7);
   const son = trPlussDager(sm, 6);
@@ -110,7 +124,8 @@ function periodeRange(p, sisteMandag, naa) {
 // Samme periodevalg, men fram til og med I DAG. Brukes der det ikke
 // sammenlignes mot en annen periode (Innhold): en økt som ble logget i går
 // skal være med, selv om uka ikke er ferdig.
-function periodeTilIdag(p, naa) {
+function periodeTilIdag(p, naa, q) {
+  if (p === 'egen') return egenSpenn(q, naa);
   const idag = trIso(naa || new Date());
   if (p === '4u') return { fra: trPlussDager(idag, -27), til: idag, navn: 'siste 4 uker' };
   if (p === '12m') return { fra: trPlussDager(idag, -364), til: idag, navn: 'siste 12 måneder' };
@@ -359,11 +374,12 @@ function Kontrollstripe({ q, onEndre, vis, children }) {
   // «Alt» har ingen forrige periode — da er sammenligningen av. Valget
   // huskes (vises ikke som aktivt), så det gjelder igjen ved neste periode.
   const utenSammenligning = q.p === 'alt';
+  const egen = egenSpenn(q);
   // Mobil: valgene tar ikke førsteskjermen. Flere felt blir én linje som
   // åpnes ved behov; ett felt blir en rad med etikett og nedtrekk.
   const [aapen, setAapen] = React.useState(false);
   const flere = smal && felt.length > 1;
-  const valgtNavn = f => { const v = f.valg.find(x => x.id === q[f.key]); return v ? v.navn : ''; };
+  const valgtNavn = f => { if (f.key === 'p' && q.p === 'egen') return egen.navn; const v = f.valg.find(x => x.id === q[f.key]); return v ? v.navn : ''; };
   const sammendrag = felt.filter(f => !(f.key === 'c' && (utenSammenligning || q.c === 'ingen')))
     .map(f => (f.key === 'c' ? 'mot ' + valgtNavn(f).toLowerCase() : valgtNavn(f))).join(' · ');
   return (
@@ -375,6 +391,29 @@ function Kontrollstripe({ q, onEndre, vis, children }) {
       )}
       {(!flere || aapen) && felt.map(f => {
         const av = f.key === 'c' && utenSammenligning;
+        const datoer = f.key === 'p' && q.p === 'egen' && (
+          <span className="kstripe-datoer">
+            <label>Fra <input type="date" value={egen.fra} max={egen.til} onChange={e => e.target.value && onEndre('fra', e.target.value)} /></label>
+            <label>Til <input type="date" value={egen.til} min={egen.fra} onChange={e => e.target.value && onEndre('til', e.target.value)} /></label>
+          </span>
+        );
+        if (datoer) return (
+          <div className="kstripe-felt kstripe-egen" key={f.key}>
+            <span className="kstripe-lbl">{f.label}</span>
+            {smal ? (
+              <select value={q[f.key]} onChange={e => onEndre(f.key, e.target.value)}>
+                {f.valg.map(v => <option key={v.id} value={v.id}>{v.navn}</option>)}
+              </select>
+            ) : (
+              <span className="chips">
+                {f.valg.map(v => (
+                  <button key={v.id} className={'chip' + (q[f.key] === v.id ? ' active' : '')} onClick={() => onEndre(f.key, v.id)}>{v.navn}</button>
+                ))}
+              </span>
+            )}
+            {datoer}
+          </div>
+        );
         return (
           <div className="kstripe-felt" key={f.key} style={av ? { opacity: 0.45 } : undefined}
             title={av ? 'Velg 4 uker, semester eller 12 mnd for å sammenligne' : undefined}>
@@ -569,7 +608,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
   const gruppe = q.g || 'alle';
   // Periodene slutter på siste hele uke med oppmøtedata — se periodeRange.
   const sisteUke = useTrMemo(() => sisteHeleUke(live), [live]);
-  const r = useTrMemo(() => periodeRange(q.p || '4u', sisteUke), [q.p, sisteUke]);
+  const r = useTrMemo(() => periodeRange(q.p || '4u', sisteUke, null, q), [q.p, q.fra, q.til, sisteUke]);
   const rc = useTrMemo(() => sammenlignRange(q.p || '4u', q.c || 'forrige', r), [q.p, q.c, r]);
   // Sammenligningsperiode før oppmøtet lå i Sheets: Spond-eksportene den
   // gang tok bare med dem som fortsatt var medlemmer (ingen juniorer eller
@@ -756,7 +795,7 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
 
   return (
     <div>
-      <Kontrollstripe q={{ p: q.p || '4u', c: q.c || 'forrige', g: gruppe }} onEndre={onEndreQ} />
+      <Kontrollstripe q={{ p: q.p || '4u', c: q.c || 'forrige', g: gruppe, fra: q.fra, til: q.til }} onEndre={onEndreQ} />
 
       {(() => {
         const tekst = <>Viser <strong>{r.navn}</strong>{r.fra ? ` (${r.fra} → ${r.til})` : ''} for {gruppeNavn}

@@ -1134,15 +1134,35 @@ const DASH_KJERNETAGS = [
 // Fritekst-tags trenerne bruker om det samme. Bare åpenbare varianter —
 // alt annet holdes utenfor profilen i stedet for å gjettes inn.
 const DASH_TAG_ALIAS = {
+  // guarder
   'closed-guard': 'guard', 'half-guard': 'guard', 'open-guard': 'guard',
-  'situp-guard': 'guard', 'lassoguard': 'guard',
+  'situp-guard': 'guard', 'lassoguard': 'guard', 'slx': 'guard', 'modified-x': 'guard',
+  'de-la-riva': 'guard', 'dlr': 'guard', 'rdlr': 'guard', 'x-guard': 'guard', 'k-guard': 'guard',
+  // submissions
+  'kimura': 'submissions', 'armbar': 'submissions', 'triangel': 'submissions', 'americana': 'submissions',
+  'omoplata': 'submissions', 'guillotine': 'submissions', 'darce': 'submissions', 'anaconda': 'submissions',
+  'heel-hook': 'submissions', 'kneebar': 'submissions', 'toe-hold': 'submissions', 'bow-and-arrow': 'submissions',
+  // passing
+  'legdrag': 'passing', 'hq': 'passing', 'knee-cut': 'passing', 'toreando': 'passing', 'smash-pass': 'passing',
+  // takedowns
+  'single-leg': 'takedowns', 'double-leg': 'takedowns', 'arm-drag': 'takedowns', 'snapdown': 'takedowns',
+  // øvrige
   'konkurransetrening': 'sparring', 'transition-to-back': 'overganger',
-  'side-control': 'sidekontroll', 'side-kontroll': 'sidekontroll',
-  'back-control': 'back', 'rygg': 'back',
-  'pass': 'passing', 'guard-passing': 'passing',
-  'escape': 'escapes', 'submission': 'submissions', 'takedown': 'takedowns',
-  'sweep': 'sweeps', 'pin': 'pins',
 };
+// Endelser som sier hvilket hovedemne en teknikk hører til («ezekiel-choke»).
+const DASH_TAG_ENDELSER = [
+  ['-choke', 'submissions'], ['-lock', 'submissions'], ['-guard', 'guard'], ['-sweep', 'sweeps'],
+  ['-pass', 'passing'], ['-escape', 'escapes'], ['-takedown', 'takedowns'],
+];
+// Hovedemnet en teknikk-tag teller under, eller '' når vi ikke vet.
+function dashTagForelder_(slug) {
+  if (DASH_TAG_ALIAS[slug]) return DASH_TAG_ALIAS[slug];
+  for (let i = 0; i < DASH_TAG_ENDELSER.length; i++) {
+    const e = DASH_TAG_ENDELSER[i][0];
+    if (slug.length > e.length && slug.slice(-e.length) === e) return DASH_TAG_ENDELSER[i][1];
+  }
+  return '';
+}
 
 // ─── Opprydding i tags ─────────────────────────────────────────────
 // Samme tema skrevet på ulike måter → én skrivemåte. Brukes når økter leses
@@ -1243,7 +1263,7 @@ function dashKjerneTagsI_(tags) {
   const ut = { posisjon: [], handling: [] };
   (tags || []).forEach(raw => {
     const s = dashSlug(raw);
-    const id = kind[s] ? s : (DASH_TAG_ALIAS[s] || '');
+    const id = kind[s] ? s : dashTagForelder_(s);
     if (!id || !kind[id]) return;
     const liste = ut[kind[id]];
     if (liste.indexOf(id) < 0) liste.push(id);
@@ -1372,7 +1392,25 @@ function dashMemberInnhold(memberId) {
     });
   });
 
+  // Sparring totalt (alle økter medlemmet har vært på der tid er ført), og
+  // teknikkene som er skrevet som egne tags, under hovedemnet de hører til.
+  const sparring = { okter: 0, posMin: 0, friMin: 0 };
+  const tekn = {};
+  mine.forEach(s => {
+    if (s.posSparMin != null || s.friSparMin != null) {
+      sparring.okter++;
+      sparring.posMin += Number(s.posSparMin) || 0;
+      sparring.friMin += Number(s.friSparMin) || 0;
+    }
+    (s.tags || []).forEach(t => {
+      const f = dashTagForelder_(t);
+      if (f) (tekn[t] || (tekn[t] = { tag: t, forelder: f, antall: 0 })).antall++;
+    });
+  });
+  const teknikker = Object.keys(tekn).map(k => tekn[k]).sort((a, b) => b.antall - a.antall);
+
   return {
+    sparring: sparring, teknikker: teknikker,
     memberId: id, fra: fra, til: idag, halveringDager: DASH_INNHOLD_HALVERING,
     okter: mine.length, medPosisjon: medPosisjon, medHandling: medHandling, medNoe: medNoe,
     posisjon: ut.posisjon, handling: ut.handling,
@@ -1600,6 +1638,8 @@ function dashThemes() {
   const sessions = readSheet(SHEET_NAMES.sessions, SESSION_COLS, parseSessionRow);
   const cutoff = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
   const groups = {}, tagsAll = {}, tagsRecent = {};
+  // Teknikk-tag → hovedemnet den teller under (kimura → submissions).
+  const forelder = {};
   // Selve øktene, med kanonisk gruppe (økttype), så Innhold-fanen kan liste
   // og filtrere dem uten en egen gruppe-normalisering i frontend.
   const okter = [];
@@ -1613,7 +1653,9 @@ function dashThemes() {
       trainer: s.trainer, title: s.title, content: s.content, tags: s.tags || [],
       attendance: s.attendance,
       posSparMin: s.posSparMin, friSparMin: s.friSparMin,
+      kjerne: (function () { const k = dashKjerneTagsI_(s.tags); return k.posisjon.concat(k.handling); })(),
     });
+    (s.tags || []).forEach(t => { const f = dashTagForelder_(t); if (f) forelder[t] = f; });
     const gg = groups[g] || (groups[g] = { group: g, sessions: 0, recent: 0, checkins: 0 });
     gg.sessions++;
     if (recent) gg.recent++;
@@ -1632,6 +1674,7 @@ function dashThemes() {
     tagsRecent: toArr(tagsRecent),
     totalSessions: sessions.length, logged: logged, recentLogged: recentLogged, since: cutoff,
     okter: okter.sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || ''))),
+    forelder: forelder,
   };
 }
 

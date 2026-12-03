@@ -37,6 +37,10 @@ function igUkenr(mandag) {
 /* ---------- A: Tema-ukekart ---------- */
 // okter = alle økter i valgt gruppe (hele historikken) — «sist trent» skal
 // se så langt tilbake som det finnes data, kartet viser de siste 12 ukene.
+// Hovedemnene en økt teller under. Code.gs sender «kjerne» (hovedemner inkl.
+// de teknikk-tagene peker på: kimura → submissions). Eldre backend: bare tags.
+const igTemaer = (o) => (o && (o.kjerne || o.tags)) || [];
+
 function TemaUkekart({ okter }) {
   const smal = useSmal();
   // Klikk på en rute: øktene bak (tema + uke).
@@ -46,7 +50,7 @@ function TemaUkekart({ okter }) {
   const celler = {}, sist = {};
   IG_POS.concat(IG_ACT).forEach(k => { celler[k] = uker.map(() => 0); });
   (okter || []).forEach(o => {
-    const tags = o.tags || [];
+    const tags = igTemaer(o);
     const i = ukeIdx[isoMandag(o.date)];
     tags.forEach(t => {
       if (!celler[t]) return;
@@ -84,13 +88,20 @@ function TemaUkekart({ okter }) {
   const gruppeH = (t) => (
     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--muted)', fontWeight: 700, margin: '12px 0 4px' }}>{t}</div>
   );
-  const valgtOkter = valgt ? (okter || []).filter(o => isoMandag(o.date) === valgt.uke && (o.tags || []).indexOf(valgt.k) >= 0)
+  const valgtOkter = valgt ? (okter || []).filter(o => isoMandag(o.date) === valgt.uke && igTemaer(o).indexOf(valgt.k) >= 0)
     .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
     .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
       sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
       verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' })) : [];
+  // Konklusjon i tittelen: hva som aldri er trent, ellers hva det er lengst siden.
+  const alleTemaer = IG_POS.concat(IG_ACT);
+  const aldri = alleTemaer.filter(k => !sist[k]);
+  const eldst = sorter(alleTemaer.filter(k => sist[k]))[0];
+  const tittel = aldri.length
+    ? `Ikke trent i det hele tatt: ${aldri.slice(0, 4).map(igEtikett).join(', ').toLowerCase()}${aldri.length > 4 ? ` og ${aldri.length - 4} til` : ''}`
+    : eldst ? `Lengst siden: ${igEtikett(eldst).toLowerCase()} (${igSistTekst(igDagerSiden(sist[eldst]))})` : undefined;
   return (
-    <Tile>
+    <Tile title={tittel}>
       <div style={{ display: 'grid', gridTemplateColumns: `${kol} repeat(${IG_UKER}, 1fr) ${sistKol}`, gap: 3 }}>
         <span />
         {uker.map((u, i) => (
@@ -327,4 +338,49 @@ function SparringPerGruppe({ okter }) {
   );
 }
 
-Object.assign(window, { SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
+// Teknikkene trenerne har skrevet som egne tags, samlet under hovedemnet de
+// hører til (forelder-kartet kommer fra Code.gs). Trykk på en teknikk → øktene.
+function TeknikkerPerEmne({ okter, forelder }) {
+  const [valgt, setValgt] = React.useState(null);
+  const per = {};
+  (okter || []).forEach(o => (o.tags || []).forEach(t => {
+    const f = forelder && forelder[t];
+    if (!f) return;
+    const e = per[f] || (per[f] = {});
+    e[t] = (e[t] || 0) + 1;
+  }));
+  const emner = IG_POS.concat(IG_ACT).filter(k => per[k])
+    .map(k => ({ k, tekn: Object.keys(per[k]).map(t => ({ t, n: per[k][t] })).sort((a, b) => b.n - a.n) }))
+    .sort((a, b) => b.tekn.reduce((s, x) => s + x.n, 0) - a.tekn.reduce((s, x) => s + x.n, 0));
+  const rader = valgt ? (okter || []).filter(o => (o.tags || []).indexOf(valgt) >= 0)
+    .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
+      sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
+      verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' })) : [];
+  const topp = emner.length ? emner[0] : null;
+  return (
+    <Tile title={topp ? `Mest brukt: ${topp.tekn[0].t} (${topp.tekn[0].n} ${topp.tekn[0].n === 1 ? 'økt' : 'økter'}) under ${igEtikett(topp.k).toLowerCase()}` : undefined}>
+      {emner.length === 0 ? (
+        <div className="dim" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+          Ingen teknikker er skrevet som egne tags i perioden. Skriver treneren f.eks. «kimura» eller «lassoguard» i tag-feltet,
+          havner den her under riktig hovedemne.
+        </div>
+      ) : emner.map(e => (
+        <div key={e.k} className="tekn-rad" style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 10, alignItems: 'baseline', padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+          <strong style={{ fontSize: 12.5 }}>{igEtikett(e.k)}</strong>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {e.tekn.map(x => (
+              <button key={x.t} type="button" className="chip tekn-chip" onClick={() => setValgt(x.t)}>
+                {x.t} <span className="dim tabular" style={{ marginLeft: 4 }}>{x.n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {emner.length > 0 && <div className="grav-hint">Tallet er antall økter. Trykk på en teknikk for å se øktene.</div>}
+      {valgt && <GravListe tittel={valgt} under={`${rader.length} ${rader.length === 1 ? 'økt' : 'økter'} i perioden`}
+        seksjoner={[{ navn: 'Økter', rader }]} onClose={() => setValgt(null)} />}
+    </Tile>
+  );
+}
+
+Object.assign(window, { TeknikkerPerEmne, igTemaer, SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
