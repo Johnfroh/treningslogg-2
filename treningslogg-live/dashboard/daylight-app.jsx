@@ -875,14 +875,14 @@ function Innhold({ q, onEndreQ }){
 
   if (err && !data) return <div className="dim" style={{padding:20}}>Kunne ikke laste tema-balanse: {err}</div>;
   if (!data) return <div className="dim" style={{padding:20}}>Laster tema-balanse…</div>;
-  const stripe = onEndreQ && <Kontrollstripe q={{ p, g: gruppe }} onEndre={onEndreQ} vis={['p','g']} />;
+  const stripe = onEndreQ && <Kontrollstripe q={{ p, g: gruppe, fra: (q || {}).fra, til: (q || {}).til }} onEndre={onEndreQ} vis={['p','g']} />;
   if (!data.okter) return (
     <div>{stripe}<Tile title="Innhold">
       <div className="dim" style={{fontSize:12}}>Innhold-fanen krever oppdatert Code.gs-backend (dashThemes sender med øktene).</div>
     </Tile></div>
   );
 
-  const r = periodeTilIdag(p);
+  const r = periodeTilIdag(p, null, q);
   const iGruppe = data.okter.filter(o => gruppe === 'alle' || o.group === gruppe);
   const okter = iGruppe.filter(o => (!r.fra || o.date >= r.fra) && o.date <= r.til);
   // Åpen matte har ingen instruktør — ikke noe innhold å føre. Holdes utenfor
@@ -892,7 +892,7 @@ function Innhold({ q, onEndreQ }){
   // Antall økter pr. tema i perioden (til «Underdekket»). «Sist trent» og
   // ukerytmen regnes i TemaUkekart (innhold-grafer.jsx).
   const antall = {};
-  okter.forEach(o => (o.tags || []).forEach(t => { antall[t] = (antall[t] || 0) + 1; }));
+  okter.forEach(o => igTemaer(o).forEach(t => { antall[t] = (antall[t] || 0) + 1; }));
   const underdekket = CORE_POS.concat(CORE_ACT).filter(k => !(antall[k] > 0));
   // Logging pr. gruppe ser på alle grupper i perioden (uavhengig av gruppevalget).
   const alleIPerioden = data.okter.filter(o => (!r.fra || o.date >= r.fra) && o.date <= r.til);
@@ -917,6 +917,9 @@ function Innhold({ q, onEndreQ }){
 
       <div className="section-h">Kommentarer og egne tags<span className="meta">{r.navn} · {gNavn}</span></div>
       <Ordsky okter={okter} onVelg={velgOrd}/>
+
+      <div className="section-h">Teknikker under hovedemnene<span className="meta">{r.navn} · {gNavn}</span></div>
+      <TeknikkerPerEmne okter={okter} forelder={data.forelder}/>
 
       <div className="section-h">Sparringtid<span className="meta">{r.navn} · alle grupper</span></div>
       <SparringPerGruppe okter={alleIPerioden}/>
@@ -1558,6 +1561,7 @@ function Okonomi({ kpis, charts }) {
   const [vipps, setVipps] = useState(() => (DASH_API.sist ? DASH_API.sist('vipps') : null));
   const [vImpOpen, setVImpOpen] = useState(false);
   const [vStream, setVStream] = useState('butikk');
+  const [okMnd, setOkMnd] = useState(null);   // måneden som er åpnet (ÅÅÅÅ-MM)
   const loadVipps = React.useCallback(() => {
     // Feature-detect: rett etter en deploy kan nettleseren sitte med en eldre
     // cachet api.js enn jsx-ene (script-tag vs. Babel-fetch caches ulikt).
@@ -1707,7 +1711,8 @@ function Okonomi({ kpis, charts }) {
                   const b = byYm[k];
                   const segs = SEG.filter(s=>b[s.f]>0);
                   return (
-                    <div key={k} className="okbar">
+                    <div key={k} className="okbar klikkbar" role="button" tabIndex={0} title={`${monthLabel(k)} — trykk for detaljer`}
+                      onClick={()=>setOkMnd(k)} onKeyDown={e=>{ if(e.key==='Enter') setOkMnd(k); }}>
                       <div className="okbar-v tabular">{fmtN(Math.round(totOf(k)/100)/10)}k</div>
                       <div className="okbar-track">
                         {segs.map((s,i)=>(
@@ -1725,6 +1730,22 @@ function Okonomi({ kpis, charts }) {
                   );
                 })}
               </div>
+              <div className="grav-hint">Trykk på en måned for å se hva den består av.</div>
+              {okMnd && byYm[okMnd] && (() => {
+                const kr = v => fmtN(Math.round(v)) + ' kr';
+                const o = okM[okMnd];
+                const rader = [];
+                if (o) {
+                  rader.push({ navn: 'Kontingent (Spond)', sub: `${fmtN(o.antall || 0)} betalinger · brutto ${kr(o.brutto || 0)} · avgifter ${kr(o.avgifter || 0)}`, verdi: kr(o.netto || 0) });
+                  Object.keys(o.byKategori || {}).map(n => { const v = o.byKategori[n]; return { n, v: typeof v === 'number' ? v : Number((v && (v.netto != null ? v.netto : v.brutto)) || 0) }; })
+                    .sort((a, b) => b.v - a.v).forEach(x => rader.push({ navn: '– ' + x.n, verdi: kr(x.v) }));
+                }
+                vm.filter(m => m.month === okMnd).forEach(m => rader.push({
+                  navn: m.stream === 'butikk' ? 'Butikk (Vipps)' : 'Diverse (historisk Vipps)',
+                  sub: `${fmtN(m.antall || 0)} salg · brutto ${kr(m.brutto || 0)} · gebyr ${kr(m.gebyr || 0)}`, verdi: kr(m.netto || 0) }));
+                return <GravListe tittel={monthLabel(okMnd)} under={`Samlet netto ${kr(totOf(okMnd))}`}
+                  seksjoner={[{ navn: 'Inntekter', rader, tom: 'Ingen linjer denne måneden.' }]} onClose={()=>setOkMnd(null)}/>;
+              })()}
               <div className="oklegend">
                 {[...SEG].reverse().map(s=>(
                   <span key={s.f}><i style={{background:s.farge}}/>{s.navn}</span>

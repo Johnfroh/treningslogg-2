@@ -211,6 +211,60 @@ function mdHentInnhold(memberId) {
   });
 }
 
+// «12 t 30 min» / «45 min».
+function mdTid(min) {
+  const t = Math.floor(min / 60), m = Math.round(min % 60);
+  return t ? `${t} t${m ? ' ' + m + ' min' : ''}` : `${m} min`;
+}
+// Sparring totalt: alle økter medlemmet har vært på der treneren har ført tid.
+function MdSparring({ s, okter }) {
+  const tall = (navn, min) => (
+    <div style={{ flex: '1 1 0', minWidth: 0 }}>
+      <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }} className="tabular">{mdTid(min)}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{navn}</div>
+    </div>
+  );
+  return (
+    <div className="so-card md-sparring">
+      <div className="so-card-h"><span>Sparring totalt</span></div>
+      {!s.okter ? (
+        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+          Ingen av øktene {okter ? 'medlemmet har vært på ' : ''}har sparringtid ført ennå.
+        </div>
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 12 }}>
+            {tall('posisjonssparring', s.posMin)}
+            {tall('fri sparring', s.friMin)}
+            {tall('til sammen', s.posMin + s.friMin)}
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 8, lineHeight: 1.5 }}>
+            Summert over {s.okter} av {okter} økter — de der treneren har ført sparringtid.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+// Teknikker treneren har skrevet som egne tags, under hovedemnet de hører til.
+function MdTeknikker({ teknikker }) {
+  if (!teknikker || !teknikker.length) return null;
+  const per = {};
+  teknikker.forEach(t => { (per[t.forelder] || (per[t.forelder] = [])).push(t); });
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div className="kv-h"><span>Teknikker</span></div>
+      {Object.keys(per).sort((a, b) => per[b].reduce((s, x) => s + x.antall, 0) - per[a].reduce((s, x) => s + x.antall, 0)).map(f => (
+        <div key={f} style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 4 }}>
+          <strong>{(window.igEtikett ? igEtikett(f) : f)}:</strong>{' '}
+          {per[f].map(t => `${t.tag} (${t.antall})`).join(' · ')}
+        </div>
+      ))}
+      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 4 }}>Tallet er antall økter medlemmet har vært på.</div>
+    </div>
+  );
+}
+
 function Innholdsprofil({ member }) {
   const [data, setData] = useStateMD(null);
   const [feil, setFeil] = useStateMD(null);
@@ -257,6 +311,7 @@ function Innholdsprofil({ member }) {
         </div>
         <InnholdSeksjon tittel="Posisjoner" rader={data.posisjon} modus={modus} antallMed={data.medPosisjon} />
         <InnholdSeksjon tittel="Handlinger" rader={data.handling} modus={modus} antallMed={data.medHandling} />
+        <MdTeknikker teknikker={data.teknikker} />
         <div style={{
           marginTop: 14, fontSize: 11.5, lineHeight: 1.5, padding: '8px 10px', borderRadius: 8,
           background: tynn ? 'rgba(242,130,95,.12)' : 'var(--bg)', color: tynn ? 'var(--ink)' : 'var(--ink-soft)',
@@ -270,10 +325,13 @@ function Innholdsprofil({ member }) {
   }
 
   return (
-    <div className="so-card">
-      <div className="so-card-h"><span>Innhold på timene</span></div>
-      {innhold}
-    </div>
+    <>
+      {data && data.sparring && <MdSparring s={data.sparring} okter={data.okter} />}
+      <div className="so-card">
+        <div className="so-card-h"><span>Innhold på timene</span></div>
+        {innhold}
+      </div>
+    </>
   );
 }
 
