@@ -184,7 +184,7 @@ function Register({ kpis, q: hq, onEndreQ }){
         <table className="t reg-table">
           <thead>
             <tr>
-              <th style={{width:34}}><input type="checkbox" checked={allSelected} onChange={toggleAll}/></th>
+              <th style={{width:34}}><label className="reg-velgalle"><input type="checkbox" checked={allSelected} onChange={toggleAll}/><span>Velg alle</span></label></th>
               {sortTh('navn','Navn')}
               {sortTh('belte','Belte')}
               {sortTh('sist','Sist gradert')}
@@ -198,7 +198,7 @@ function Register({ kpis, q: hq, onEndreQ }){
               const g=m.grading.current;
               const isEdit = editId===m.id;
               return (
-                <tr key={m.id} className={sel.has(m.id)?'rowsel':''}>
+                <tr key={m.id} className={(sel.has(m.id)?'rowsel':'')+(isEdit?' reg-edit':'')}>
                   <td onClick={e=>e.stopPropagation()}><input type="checkbox" checked={sel.has(m.id)} onChange={()=>toggle(m.id)}/></td>
                   <td onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}>
                     <strong>{m.navn}</strong>
@@ -214,22 +214,22 @@ function Register({ kpis, q: hq, onEndreQ }){
                           {g.stripes>0 && <span className="bc-str">{g.stripes}★</span>}
                         </div>}
                   </td>
-                  <td className="muted" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}>{fmtDate(g.since)}</td>
-                  <td className="num" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}
+                  <td className="muted" data-label="Sist gradert" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}>{fmtDate(g.since)}</td>
+                  <td className="num" data-label="Siden gradering" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}
                       title={avkortet(g.since) ? `Gradert før oppmøtedataene starter (${fmtDate(attFrom)}) — det ekte tallet er høyere` : undefined}>
                     {avkortet(g.since) && <span className="muted" style={{marginRight:2}}>≥</span>}
                     <span style={{fontWeight:600}}>{fmtN(okterSidenGradering(live, m.id, g.since))}</span>
                   </td>
                   {/* Nøytral farge: aksentfarge på et tall leses som «dette er
                       en lenke», og den var det ikke. */}
-                  <td className="num" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}>{fmtN(m.oppmote.checkins)}</td>
+                  <td className="num" data-label="Oppmøter" onClick={()=>setOpenId(m.id)} style={{cursor:'pointer'}}>{fmtN(m.oppmote.checkins)}</td>
                   <td>
                     {!isEdit && <button className="pencil" title="Rask endring" onClick={()=>setEditId(m.id)}>✎</button>}
                   </td>
                 </tr>
               );
             })}
-            {filtered.length===0 && <tr><td colSpan={7} style={{textAlign:'center',padding:30,color:'var(--muted)'}}>Ingen treff</td></tr>}
+            {filtered.length===0 && <tr><td colSpan={7} className="reg-tom" style={{textAlign:'center',padding:30,color:'var(--muted)'}}>Ingen treff</td></tr>}
           </tbody>
         </table>
       </div>
