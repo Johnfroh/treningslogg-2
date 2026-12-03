@@ -176,7 +176,7 @@ module.exports = [
         // register-app.jsx
         Register: 'readonly',
         // calendar-app.jsx
-        Kalender: 'readonly', LogSessionModal: 'readonly', calSparringTekst: 'readonly', calTagNavn: 'readonly',
+        Kalender: 'readonly', RaskUtfylling: 'readonly', LogSessionModal: 'readonly', calSparringTekst: 'readonly', calTagNavn: 'readonly',
         // today-app.jsx
         Today: 'readonly', tdSkjulteIder: 'readonly', TD_BORTE_UKER: 'readonly',
         // settings-panels.jsx
