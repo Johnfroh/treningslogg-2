@@ -190,7 +190,7 @@ module.exports = [
         SemesterOverlay: 'readonly', Kontrollstripe: 'readonly', TrendKort: 'readonly',
         periodeTilIdag: 'readonly', PERIODER: 'readonly',
         // innhold-grafer.jsx
-        TemaUkekart: 'readonly', Ordsky: 'readonly', LoggingPerGruppe: 'readonly', SparringPerGruppe: 'readonly', TemaKoblinger: 'readonly', igTemaer: 'readonly',
+        TemaUkekart: 'readonly', Ordsky: 'readonly', LoggingPerGruppe: 'readonly', SparringPerGruppe: 'readonly', TemaKoblinger: 'readonly', igKartModus: 'readonly', IG_KART_TITTEL: 'readonly', igTemaer: 'readonly',
         IG_POS: 'readonly', IG_ACT: 'readonly', IG_NIVA: 'readonly', igEtikett: 'readonly', igOrd: 'readonly',
         // data-tab.jsx
         DataFane: 'readonly',

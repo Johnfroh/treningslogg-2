@@ -1,10 +1,9 @@
 /* Visninger for Innhold-fanen:
-   - TemaUkekart:      kjernetemaer × siste 12 uker, sortert på «lengst siden»
+   - TemaUkekart:      kjernetemaer × uker/måneder — oppløsningen følger perioden
    - Ordsky:           egne tags og ord fra innholdsteksten
    - LoggingPerGruppe: andel økter med innhold, pr. gruppe
    Alt regnes fra øktene dashThemes allerede sender — ingen nye kall. */
 
-const IG_UKER = 12;              // kolonner i ukekartet
 const IG_VARSEL_DAGER = 28;      // over dette: oransje «⚑» (ikke trent på 4 uker)
 const IG_ORD_MAKS = 40;          // ord i skyen
 const IG_POS = ['guard', 'mount', 'sidekontroll', 'back', 'c2c', 'c2b', 'staende', 'turtle', 'beinlas'];
@@ -34,95 +33,207 @@ function igUkenr(mandag) {
   return 1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
 }
 
-/* ---------- A: Tema-ukekart ---------- */
-// okter = alle økter i valgt gruppe (hele historikken) — «sist trent» skal
-// se så langt tilbake som det finnes data, kartet viser de siste 12 ukene.
-// Temaene på en økt. Et hovedemne teller bare når det selv er valgt — teknikk-
-// tags er uavhengige (se TemaKoblinger).
+/* ---------- A: Temakart ---------- */
+// Kartet følger periodevalget, fordi spørsmålet er forskjellig:
+//   detalj  (4 uker / kort egen periode): «hva gjorde vi?» — én kolonne pr. uke,
+//           med antall økter OG teknikkene som sto på øktene.
+//   uker    (semester / egen periode opp til et halvår): «hvordan fordeler
+//           semesteret seg?» — alle ukene i semesteret, også de som ikke har
+//           vært ennå (stiplet), til planlegging.
+//   mnd     (12 mnd / alt / lang egen periode): «hva er det store bildet?» —
+//           én kolonne pr. måned, eller pr. kvartal når det blir over 18 mnd.
+// okter = alle økter i valgt gruppe (hele historikken): «sist trent» ser så
+// langt tilbake som det finnes data, uansett periode.
 const igTemaer = (o) => (o && o.tags) || [];
+const IG_MND = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'des'];
+const igDagerMellom = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
 
-function TemaUkekart({ okter }) {
+function igKartModus(p, r) {
+  if (p === '4u') return 'detalj';
+  if (p === 'semester') return 'uker';
+  if (p === 'egen' && r && r.fra) {
+    const d = igDagerMellom(r.fra, r.til);
+    return d <= 45 ? 'detalj' : d <= 190 ? 'uker' : 'mnd';
+  }
+  return 'mnd';
+}
+const IG_KART_TITTEL = { detalj: 'Temaer uke for uke', uker: 'Temaer gjennom perioden', mnd: 'Temaer måned for måned' };
+
+// Kolonnene: [{ fra, til, etikett, lang, fremtid }].
+function igKolonner(modus, p, r, okter, idag) {
+  let fra = r.fra;
+  if (!fra) { (okter || []).forEach(o => { if (o.date && (!fra || o.date < fra)) fra = o.date; }); }
+  if (!fra) fra = r.til;
+  // Semester: hele semesteret ut, så ukene som gjenstår også vises.
+  let til = r.til;
+  if (p === 'semester') til = fra.slice(0, 4) + (fra.slice(5, 7) <= '06' ? '-06-30' : '-12-31');
+  const ut = [];
+  if (modus !== 'mnd') {
+    for (let m = isoMandag(fra); m <= til; m = isoPluss(m, 7)) {
+      ut.push({ fra: m, til: isoPluss(m, 6), etikett: String(igUkenr(m)), lang: 'uke ' + igUkenr(m), fremtid: m > idag });
+    }
+    return ut;
+  }
+  const mnd = [];
+  for (let y = Number(fra.slice(0, 4)), m = Number(fra.slice(5, 7)); ; m++) {
+    if (m > 12) { m = 1; y++; }
+    const ym = y + '-' + String(m).padStart(2, '0');
+    if (ym > til.slice(0, 7)) break;
+    mnd.push({ y, m, ym });
+  }
+  const sisteDag = (y, m) => y + '-' + String(m).padStart(2, '0') + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+  if (mnd.length <= 18) {
+    return mnd.map((x, i) => ({ fra: x.ym + '-01', til: sisteDag(x.y, x.m),
+      etikett: IG_MND[x.m - 1] + (x.m === 1 || i === 0 ? ' ’' + String(x.y).slice(2) : ''), lang: IG_MND[x.m - 1] + ' ' + x.y, fremtid: false }));
+  }
+  const kv = {};
+  mnd.forEach(x => {
+    const k = Math.floor((x.m - 1) / 3);
+    const id = x.y + 'K' + (k + 1);
+    if (!kv[id]) { kv[id] = { fra: x.y + '-' + String(k * 3 + 1).padStart(2, '0') + '-01', til: sisteDag(x.y, k * 3 + 3),
+      etikett: 'K' + (k + 1) + (k === 0 || !Object.keys(kv).length ? ' ’' + String(x.y).slice(2) : ''), lang: (k + 1) + '. kvartal ' + x.y, fremtid: false }; }
+  });
+  return Object.keys(kv).map(k => kv[k]);
+}
+
+function TemaUkekart({ okter, r, p }) {
   const smal = useSmal();
-  // Klikk på en rute: øktene bak (tema + uke).
-  const [valgt, setValgt] = React.useState(null);
-  const uker = mandagerTil(IG_UKER, isoMandag(isoLokal(new Date())));
-  const ukeIdx = {}; uker.forEach((u, i) => { ukeIdx[u] = i; });
-  const celler = {}, sist = {};
-  IG_POS.concat(IG_ACT).forEach(k => { celler[k] = uker.map(() => 0); });
+  const [valgt, setValgt] = React.useState(null);   // { k, i }
+  const idag = isoLokal(new Date());
+  const rr = r || { fra: isoPluss(isoMandag(idag), -7 * 11), til: idag, navn: 'siste 12 uker' };
+  const modus = igKartModus(p, rr);
+  const kolonner = igKolonner(modus, p, rr, okter, idag);
+  const N = kolonner.length;
+  const alleTemaer = IG_POS.concat(IG_ACT);
+  const hoved = new Set(alleTemaer), niva = new Set(IG_NIVA);
+  const kolFor = (dato) => { for (let i = 0; i < N; i++) { if (dato >= kolonner[i].fra && dato <= kolonner[i].til) return i; } return -1; };
+  const celler = {}, tekn = {}, sist = {}, sum = {};
+  alleTemaer.forEach(k => { celler[k] = kolonner.map(() => 0); tekn[k] = kolonner.map(() => ({})); sum[k] = 0; });
   (okter || []).forEach(o => {
+    if (!o.date) return;
     const tags = igTemaer(o);
-    const i = ukeIdx[isoMandag(o.date)];
+    const iPerioden = (!rr.fra || o.date >= rr.fra) && o.date <= rr.til;
+    const i = iPerioden ? kolFor(o.date) : -1;
+    const egne = tags.filter(t => !hoved.has(t) && !niva.has(t));
     tags.forEach(t => {
       if (!celler[t]) return;
-      if (i != null) celler[t][i]++;
       if (!sist[t] || o.date > sist[t]) sist[t] = o.date;
+      if (i < 0) return;
+      celler[t][i]++; sum[t]++;
+      egne.forEach(e => { tekn[t][i][e] = (tekn[t][i][e] || 0) + 1; });
     });
   });
-  // Lengst siden øverst — «aldri» aller øverst.
+  // Fargetrinn: faste (1, 2, 3+) når tallene er små, ellers tredeler av det høyeste.
+  let maks = 0;
+  alleTemaer.forEach(k => celler[k].forEach(n => { if (n > maks) maks = n; }));
+  const fast = maks <= 3;
+  const t1 = Math.ceil(maks / 3), t2 = Math.ceil(maks * 2 / 3);
+  const trinn = n => (n === 0 ? 0 : fast ? Math.min(3, n) : n <= t1 ? 1 : n <= t2 ? 2 : 3);
+  const forklaring = fast ? ['ingen', '1 økt', '2', '3+'] : ['ingen', `1–${t1}`, `${t1 + 1}–${t2}`, `${t2 + 1}–${maks}`];
+  // Rekkefølge: kort periode → lengst siden øverst; ellers færrest økter øverst.
   const sorter = (keys) => keys.slice().sort((a, b) => {
+    if (modus !== 'detalj' && sum[a] !== sum[b]) return sum[a] - sum[b];
     const da = igDagerSiden(sist[a]), db = igDagerSiden(sist[b]);
     return (db == null ? 1e9 : db) - (da == null ? 1e9 : da);
   });
-  const kol = smal ? '84px' : '120px';
-  const sistKol = smal ? '92px' : '130px';
+  const detalj = modus === 'detalj' && !smal;
+  const kol = smal ? '80px' : '120px';
+  const hoyre = smal ? (modus === 'detalj' ? '104px' : '70px') : (modus === 'detalj' ? '130px' : '74px 118px');
+  const mal = `${kol} repeat(${N}, minmax(0, 1fr)) ${hoyre}`;
+  const gap = N > 30 ? 1 : 3;
+  const hverN = Math.max(1, Math.ceil(N / (smal ? 6 : 26)));
   const rad = (k) => {
     const dager = igDagerSiden(sist[k]);
     const varsel = dager == null || dager > IG_VARSEL_DAGER;
+    const sistTekst = (
+      <span style={{ fontSize: 12, textAlign: 'right', whiteSpace: 'nowrap', paddingLeft: 6,
+        color: varsel ? 'var(--coral-ink)' : 'var(--ink-soft)', fontWeight: varsel ? 700 : 500 }}
+        title={sist[k] ? `Sist trent ${fmtDate(sist[k])}` : 'Ingen registrerte økter med dette temaet'}>
+        {igSistTekst(dager)}{varsel ? ' ⚑' : ''}
+      </span>
+    );
+    const antall = (
+      <span className="tabular" style={{ fontSize: 12, textAlign: 'right', whiteSpace: 'nowrap', paddingLeft: 6,
+        color: sum[k] === 0 ? 'var(--coral-ink)' : 'var(--ink)', fontWeight: 700 }}>
+        {sum[k]} {sum[k] === 1 ? 'økt' : 'økter'}
+      </span>
+    );
     return (
-      <div key={k} style={{ display: 'grid', gridTemplateColumns: `${kol} repeat(${IG_UKER}, 1fr) ${sistKol}`, gap: 3, alignItems: 'center', margin: '3px 0' }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{igEtikett(k)}</span>
-        {celler[k].map((n, i) => (
-          <div key={i} title={`${igEtikett(k)} · uke ${igUkenr(uker[i])}: ${n} ${n === 1 ? 'økt' : 'økter'}`}
-            className={'ig-celle' + (n > 0 ? ' klikkbar' : '')} role={n > 0 ? 'button' : undefined}
-            onClick={n > 0 ? () => setValgt({ k, uke: uker[i] }) : undefined}
-            style={{ height: smal ? 18 : 22, borderRadius: 5, background: IG_TRINN[Math.min(3, n)] }} />
-        ))}
-        <span style={{ fontSize: 12, textAlign: 'right', whiteSpace: 'nowrap', paddingLeft: 6,
-          color: varsel ? 'var(--coral-ink)' : 'var(--ink-soft)', fontWeight: varsel ? 700 : 500 }}
-          title={sist[k] ? `Sist trent ${fmtDate(sist[k])}` : 'Ingen registrerte økter med dette temaet'}>
-          {igSistTekst(dager)}{varsel ? ' ⚑' : ''}
-        </span>
+      <div key={k} style={{ display: 'grid', gridTemplateColumns: mal, gap, alignItems: 'stretch', margin: '3px 0' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', alignSelf: 'center' }}>{igEtikett(k)}</span>
+        {celler[k].map((n, i) => {
+          const c = kolonner[i], tr = trinn(n);
+          const navn = Object.keys(tekn[k][i]).sort((a, b) => tekn[k][i][b] - tekn[k][i][a]);
+          return (
+            <div key={i} title={`${igEtikett(k)} · ${c.lang}: ${c.fremtid ? 'ikke vært ennå' : n + (n === 1 ? ' økt' : ' økter')}${navn.length ? ' · ' + navn.join(', ') : ''}`}
+              className={'ig-celle' + (n > 0 ? ' klikkbar' : '') + (c.fremtid ? ' fremtid' : '')} role={n > 0 ? 'button' : undefined}
+              onClick={n > 0 ? () => setValgt({ k, i }) : undefined}
+              style={{ minHeight: detalj ? 44 : (smal ? 18 : 22), borderRadius: N > 30 ? 2 : 5, minWidth: 0,
+                background: c.fremtid ? 'transparent' : IG_TRINN[tr], color: tr === 3 ? '#fff' : 'var(--ink)',
+                padding: detalj && n > 0 ? '5px 8px' : 0, overflow: 'hidden' }}>
+              {detalj && n > 0 && (
+                <>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>{n} {n === 1 ? 'økt' : 'økter'}</div>
+                  {navn.length > 0 && <div style={{ fontSize: 11, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{navn.slice(0, 3).join(', ')}{navn.length > 3 ? ' …' : ''}</div>}
+                </>
+              )}
+              {!detalj && modus === 'detalj' && n > 0 && <div style={{ fontSize: 11, fontWeight: 700, textAlign: 'center', lineHeight: '18px' }}>{n}</div>}
+            </div>
+          );
+        })}
+        {smal ? (modus === 'detalj' ? sistTekst : antall) : modus === 'detalj' ? sistTekst : <>{antall}{sistTekst}</>}
       </div>
     );
   };
   const gruppeH = (t) => (
     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--muted)', fontWeight: 700, margin: '12px 0 4px' }}>{t}</div>
   );
-  const valgtOkter = valgt ? (okter || []).filter(o => isoMandag(o.date) === valgt.uke && igTemaer(o).indexOf(valgt.k) >= 0)
+  const vc = valgt ? kolonner[valgt.i] : null;
+  const valgtOkter = vc ? (okter || []).filter(o => o.date >= vc.fra && o.date <= vc.til && (!rr.fra || o.date >= rr.fra) && o.date <= rr.til && igTemaer(o).indexOf(valgt.k) >= 0)
     .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))
-    .map(o => ({ navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
-      sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}`,
-      verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' })) : [];
-  // Konklusjon i tittelen: hva som aldri er trent, ellers hva det er lengst siden.
-  const alleTemaer = IG_POS.concat(IG_ACT);
-  const aldri = alleTemaer.filter(k => !sist[k]);
-  const eldst = sorter(alleTemaer.filter(k => sist[k]))[0];
-  const tittel = aldri.length
-    ? `Ikke trent i det hele tatt: ${aldri.slice(0, 4).map(igEtikett).join(', ').toLowerCase()}${aldri.length > 4 ? ` og ${aldri.length - 4} til` : ''}`
-    : eldst ? `Lengst siden: ${igEtikett(eldst).toLowerCase()} (${igSistTekst(igDagerSiden(sist[eldst]))})` : undefined;
+    .map(o => {
+      const egne = igTemaer(o).filter(t => !hoved.has(t) && !niva.has(t));
+      return { navn: `${DASH_GRUPPE_LABEL[o.group] || o.group || 'Økt'} — ${o.title || 'uten tittel'}`,
+        sub: `${fmtDate(o.date)}${o.time ? ' · ' + o.time : ''}${o.trainer ? ' · ' + o.trainer : ''}${egne.length ? ' · ' + egne.join(', ') : ''}`,
+        verdi: o.attendance != null ? `${o.attendance} oppmøtt` : '' };
+    }) : [];
+  // Konklusjon i tittelen: hva som ikke er trent i perioden, ellers hva det er minst av.
+  const uten = alleTemaer.filter(k => !sum[k]);
+  const minst = alleTemaer.slice().sort((a, b) => sum[a] - sum[b])[0];
+  const tittel = uten.length === alleTemaer.length ? 'Ingen hovedemner er ført i perioden'
+    : uten.length ? `Ikke trent i perioden: ${uten.slice(0, 5).map(igEtikett).join(', ').toLowerCase()}${uten.length > 5 ? ` og ${uten.length - 5} til` : ''}`
+    : `Alle hovedemner er trent i perioden — minst av ${igEtikett(minst).toLowerCase()} (${sum[minst]} ${sum[minst] === 1 ? 'økt' : 'økter'})`;
+  const harFremtid = kolonner.some(c => c.fremtid);
   return (
     <Tile title={tittel}>
-      <div style={{ display: 'grid', gridTemplateColumns: `${kol} repeat(${IG_UKER}, 1fr) ${sistKol}`, gap: 3 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: mal, gap }}>
         <span />
-        {uker.map((u, i) => (
-          <span key={u} style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
-            {(!smal || i % 2 === (IG_UKER - 1) % 2) ? igUkenr(u) : ''}
+        {kolonner.map((c, i) => (
+          <span key={i} style={{ fontSize: 11, color: 'var(--muted)', textAlign: detalj ? 'left' : 'center', whiteSpace: 'nowrap', overflow: 'visible', minWidth: 0, paddingLeft: detalj ? 8 : 0 }}>
+            {detalj ? `Uke ${c.etikett} · fra ${Number(c.fra.slice(8))}. ${IG_MND[Number(c.fra.slice(5, 7)) - 1]}` : ((N - 1 - i) % hverN === 0 ? c.etikett : '')}
           </span>
         ))}
-        <span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>sist trent</span>
+        {smal ? <span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>{modus === 'detalj' ? 'sist trent' : 'i perioden'}</span>
+          : modus === 'detalj' ? <span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>sist trent</span>
+          : <><span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>i perioden</span><span style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>sist trent</span></>}
       </div>
       {gruppeH('Posisjoner')}
       {sorter(IG_POS).map(rad)}
       {gruppeH('Handlinger')}
       {sorter(IG_ACT).map(rad)}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', fontSize: 11.5, color: 'var(--muted)', marginTop: 12, alignItems: 'center' }}>
-        {['ingen', '1 økt', '2', '3+'].map((t, i) => (
-          <span key={t}><i style={{ display: 'inline-block', width: 14, height: 12, borderRadius: 3, marginRight: 5, verticalAlign: -1, background: IG_TRINN[i] }} />{t}</span>
+        {forklaring.map((t, i) => (
+          <span key={i}><i style={{ display: 'inline-block', width: 14, height: 12, borderRadius: 3, marginRight: 5, verticalAlign: -1, background: IG_TRINN[i] }} />{t}</span>
         ))}
-        <span>· ukenummer øverst · ⚑ = ikke trent på over {Math.round(IG_VARSEL_DAGER / 7)} uker · lengst siden øverst</span>
+        {harFremtid && <span><i className="ig-celle fremtid" style={{ display: 'inline-block', width: 14, height: 12, borderRadius: 3, marginRight: 5, verticalAlign: -1 }} />ikke vært ennå</span>}
+        <span>· {modus === 'mnd' ? (N && kolonner[0].etikett.charAt(0) === 'K' ? 'kvartal øverst' : 'måned øverst') : 'ukenummer øverst'} · ⚑ = ikke trent på over {Math.round(IG_VARSEL_DAGER / 7)} uker · {modus === 'detalj' ? 'lengst siden øverst' : 'færrest økter øverst'}</span>
       </div>
-      <div className="grav-hint">Trykk på en farget rute for å se øktene bak.</div>
-      {valgt && <GravListe tittel={`${igEtikett(valgt.k)} · uke ${igUkenr(valgt.uke)}`}
+      <div className="grav-hint">
+        {modus === 'detalj' ? 'Rutene viser antall økter og teknikkene som sto på dem. Trykk på en rute for å se øktene.'
+          : modus === 'uker' ? 'Hele perioden uke for uke — bruk hullene til å planlegge det som gjenstår. Trykk på en farget rute for å se øktene.'
+          : 'Det store bildet. Trykk på en farget rute for å se øktene bak.'}
+      </div>
+      {valgt && vc && <GravListe tittel={`${igEtikett(valgt.k)} · ${vc.lang}`}
         under={`${valgtOkter.length} ${valgtOkter.length === 1 ? 'økt' : 'økter'} med dette temaet`}
         seksjoner={[{ navn: 'Økter', rader: valgtOkter }]} onClose={() => setValgt(null)} />}
     </Tile>
@@ -419,4 +530,4 @@ function TemaKoblinger({ okter }) {
   );
 }
 
-Object.assign(window, { TemaKoblinger, igTemaer, SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
+Object.assign(window, { igKartModus, IG_KART_TITTEL, TemaKoblinger, igTemaer, SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
