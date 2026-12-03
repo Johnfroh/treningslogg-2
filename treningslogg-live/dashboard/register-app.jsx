@@ -170,7 +170,7 @@ function Register({ kpis, q: hq, onEndreQ }){
               <div className="export-menu" onMouseLeave={()=>setExportOpen(false)}>
                 <button onClick={()=>{ downloadText('bodojj_medlemmer.csv', membersToCSV(filtered)); setExportOpen(false); }}>Medlemsliste (CSV){erFiltrert ? ` · ${filtered.length} i utvalget` : ''}</button>
                 <button onClick={()=>{ downloadText('bodojj_graderingslogg.csv', gradingLogToCSV(filtered)); setExportOpen(false); }}>Graderingslogg (CSV){erFiltrert ? ` · ${filtered.length} i utvalget` : ''}</button>
-                <div className="export-note">Åpnes direkte i Google Sheets / Excel. Endringer lagres lokalt i nettleseren.</div>
+                <div className="export-note">Åpnes direkte i Google Sheets / Excel.</div>
                 {actions.overridesCount()>0 && <button className="danger" onClick={()=>{ if(confirm('Tilbakestille alle belteendringer?')) actions.resetAll(); setExportOpen(false); }}>Tilbakestill alle endringer ({actions.overridesCount()})</button>}
               </div>
             )}

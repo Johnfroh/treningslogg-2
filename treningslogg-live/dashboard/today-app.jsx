@@ -232,7 +232,7 @@ function TodayList({ title, hint, accent, liste, rows, meta, empty, onOpen, skju
         {vist.length === 0 ? (
           <div className="dim" style={{fontSize:12}}>{empty}</div>
         ) : (
-          <table className="t">
+          <table className="t td-liste">
             <tbody>
               {vist.map(m => {
                 const sk = skjulte[m.id];

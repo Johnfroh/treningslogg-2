@@ -10,8 +10,14 @@
    (Avstemming, OmDataene, Tile). */
 const { useState: useDt } = React;
 
-function DataFane({ kpis, charts, live, meta, isStyre, terskler, brukerStandard, checkins, okter }) {
-  const [seksjon, setSeksjon] = useDt('innstillinger');
+function DataFane({ kpis, charts, live, meta, isStyre, terskler, brukerStandard, checkins, okter, q, onEndreQ }) {
+  // Underfanen bor i lenka (#data?s=import), så «oppmøter umatchet» i
+  // topplinja kan åpne avstemmingen direkte, og en oppfriskning lander på
+  // samme sted. Uten onEndreQ (eldre daylight-app i cachen) brukes lokal state.
+  const [lokal, setLokal] = useDt('innstillinger');
+  const gyldig = ['innstillinger', 'import', 'grunnlag'];
+  const seksjon = onEndreQ ? (gyldig.indexOf(q && q.s) >= 0 ? q.s : 'innstillinger') : lokal;
+  const setSeksjon = id => (onEndreQ ? onEndreQ('s', id) : setLokal(id));
   const faner = [
     ['innstillinger', 'Innstillinger'],
     ['import', 'Import'],

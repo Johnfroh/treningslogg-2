@@ -509,8 +509,17 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
   const aksePunkter = [];
   if (showAxis && rows.length && w) {
     const antall = Math.min(rows.length, w < 380 ? 3 : w < 640 ? 4 : 5);
-    for (let k = 0; k < antall; k++) {
-      aksePunkter.push(antall === 1 ? 0 : Math.round(k * (rows.length - 1) / (antall - 1)));
+    if (soyler) {
+      // Søyler: etiketten står midt under søylen, så to nabosøyler på smal
+      // skjerm skriver oppå hverandre. Ta annenhver (eller sjeldnere) når
+      // det ikke er plass til alle.
+      const plass = Math.max(1, Math.floor(w / 100));
+      const steg = Math.ceil(rows.length / Math.min(antall, plass));
+      for (let i = 0; i < rows.length; i += steg) aksePunkter.push(i);
+    } else {
+      for (let k = 0; k < antall; k++) {
+        aksePunkter.push(antall === 1 ? 0 : Math.round(k * (rows.length - 1) / (antall - 1)));
+      }
     }
   }
 
@@ -595,7 +604,7 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
             {aksePunkter.map((i, k) => (
               <span key={i} style={{
                 position:'absolute', left: mx(i) + 'px', top: 0,
-                transform: k === 0 ? 'none' : k === aksePunkter.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                transform: soyler ? 'translateX(-50%)' : k === 0 ? 'none' : k === aksePunkter.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
                 fontSize: 11, color:'var(--muted)', whiteSpace:'nowrap',
               }}>{etikett(i)}</span>
             ))}

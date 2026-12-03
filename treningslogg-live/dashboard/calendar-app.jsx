@@ -256,7 +256,7 @@ function Kalender({ q, onEndreQ }){
         </span>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'2fr 1fr',gap:16,alignItems:'start'}}>
+      <div className="cal-delt">
         <Tile title="Måned" corner="kalender">
           <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',gap:4}}>
             {DAY_HDR.map(d=><div key={d} className="dim" style={{fontSize:11,textTransform:'uppercase',letterSpacing:'.1em',textAlign:'center',padding:'4px 0'}}>{d}</div>)}
