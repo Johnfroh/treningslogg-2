@@ -25,6 +25,9 @@ window.TL_DATA = (function () {
     { id: 'back',         label: 'back',         kind: 'position', core: true },
     { id: 'c2c',          label: 'C2C',          kind: 'position', core: true },
     { id: 'c2b',          label: 'C2B',          kind: 'position', core: true },
+    { id: 'staende',      label: 'stående',      kind: 'position', core: true },
+    { id: 'turtle',       label: 'turtle',       kind: 'position', core: true },
+    { id: 'beinlas',      label: 'beinlås',      kind: 'position', core: true },
     // Handlinger
     { id: 'passing',      label: 'passing',      kind: 'action',   core: true },
     { id: 'escapes',      label: 'escapes',      kind: 'action',   core: true },
@@ -32,8 +35,11 @@ window.TL_DATA = (function () {
     { id: 'takedowns',    label: 'takedowns',    kind: 'action',   core: true },
     { id: 'sweeps',       label: 'sweeps',       kind: 'action',   core: true },
     { id: 'pins',         label: 'pins',         kind: 'action',   core: true },
+    { id: 'guard-retention', label: 'guard retention', kind: 'action', core: true },
+    { id: 'overganger',   label: 'overganger',   kind: 'action',   core: true },
+    { id: 'sparring',     label: 'sparring',     kind: 'action',   core: true },
     // Nivå (kun valgfri etikett på instruktørledede økter — telles ikke i tema-balanse)
-    { id: 'grunn',        label: 'grunn',        kind: 'nivå',     core: false },
+    { id: 'basics',       label: 'basics',       kind: 'nivå',     core: false },
     { id: 'erfaren',      label: 'erfaren',      kind: 'nivå',     core: false },
     { id: 'mix',          label: 'mix',          kind: 'nivå',     core: false },
     { id: 'junior',       label: 'junior',       kind: 'nivå',     core: false },

@@ -1860,6 +1860,10 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
   // Tags som er valgt på denne økten men ikke ennå er sett i historikk eller forhåndsdefinert
   const draftCustomTags = tags.filter(id => !predefinedTagIds.has(id) && !customTagsUsed.includes(id));
 
+  // Forslag mens man skriver: faste temaer + egne tags brukt før.
+  const tagTreff = tagForslag(newTagInput,
+    TL_DATA.tags.map(t => ({ id: t.id, label: t.label })).concat(customTagsUsed.map(id => ({ id, label: id }))), tags);
+
   const buildPayload = () => isPlanned
     ? { date, time, group, trainer, title }
     : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null, ...sparring };
@@ -2181,12 +2185,23 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
                 <div style={{ fontSize: 10, color: T.mid, letterSpacing: 1, marginBottom: 6, textTransform: 'uppercase' }}>
                   legg til ny tag
                 </div>
+                {/* Forslag mens du skriver — kjente tags som ligner */}
+                {tagTreff.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                    {tagTreff.map(k => (
+                      <span key={k.id} className="tag-forslag" onClick={() => { toggleTag(k.id); setNewTagInput(''); }} style={{
+                        padding: '7px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                        background: 'transparent', color: T.ink, border: `1px dashed ${T.ink}`, borderRadius: T.radiusSm || 0,
+                      }}>+ {k.label}</span>
+                    ))}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     value={newTagInput}
                     onChange={(e) => setNewTagInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomTag(); } }}
-                    placeholder="f.eks. side-control"
+                    placeholder="skriv — forslag kommer opp"
                     style={{
                       flex: 1, padding: '10px 14px',
                       background: T.card, border: `1px solid ${T.rule}`, borderRadius: T.radius,

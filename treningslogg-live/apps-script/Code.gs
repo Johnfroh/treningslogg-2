@@ -1118,23 +1118,121 @@ const DASH_KJERNETAGS = [
   { id: 'back', label: 'Back', kind: 'posisjon' },
   { id: 'c2c', label: 'C2C', kind: 'posisjon' },
   { id: 'c2b', label: 'C2B', kind: 'posisjon' },
+  { id: 'staende', label: 'Stående', kind: 'posisjon' },
+  { id: 'turtle', label: 'Turtle', kind: 'posisjon' },
+  { id: 'beinlas', label: 'Beinlås', kind: 'posisjon' },
   { id: 'passing', label: 'Passing', kind: 'handling' },
   { id: 'escapes', label: 'Escapes', kind: 'handling' },
   { id: 'submissions', label: 'Submissions', kind: 'handling' },
   { id: 'takedowns', label: 'Takedowns', kind: 'handling' },
   { id: 'sweeps', label: 'Sweeps', kind: 'handling' },
   { id: 'pins', label: 'Pins', kind: 'handling' },
+  { id: 'guard-retention', label: 'Guard retention', kind: 'handling' },
+  { id: 'overganger', label: 'Overganger', kind: 'handling' },
+  { id: 'sparring', label: 'Sparring', kind: 'handling' },
 ];
 // Fritekst-tags trenerne bruker om det samme. Bare åpenbare varianter —
 // alt annet holdes utenfor profilen i stedet for å gjettes inn.
 const DASH_TAG_ALIAS = {
-  'closed-guard': 'guard', 'half-guard': 'guard', 'open-guard': 'guard', 'guard-retention': 'guard',
+  'closed-guard': 'guard', 'half-guard': 'guard', 'open-guard': 'guard',
+  'situp-guard': 'guard', 'lassoguard': 'guard',
+  'konkurransetrening': 'sparring', 'transition-to-back': 'overganger',
   'side-control': 'sidekontroll', 'side-kontroll': 'sidekontroll',
   'back-control': 'back', 'rygg': 'back',
   'pass': 'passing', 'guard-passing': 'passing',
   'escape': 'escapes', 'submission': 'submissions', 'takedown': 'takedowns',
   'sweep': 'sweeps', 'pin': 'pins',
 };
+
+// ─── Opprydding i tags ─────────────────────────────────────────────
+// Samme tema skrevet på ulike måter → én skrivemåte. Brukes når økter leses
+// (parseSessionRow) og lagres, så dashboardet er ryddig uansett hva som står
+// i arket. _ryddTags() skriver den ryddede varianten tilbake til arket.
+// Samme liste finnes i app/shared.js (TAG_SAMME) og dashboard/calendar-app.jsx
+// (CAL_TAG_SAMME) — hold dem i synk.
+const DASH_TAG_SAMME = {
+  // flertall / stavemåte på hovedemnene
+  'escape': 'escapes', 'takedown': 'takedowns', 'sweep': 'sweeps', 'submission': 'submissions',
+  'pin': 'pins', 'pass': 'passing', 'guard-passing': 'passing',
+  'side-control': 'sidekontroll', 'side-kontroll': 'sidekontroll', 'sidecontrol': 'sidekontroll',
+  'back-control': 'back', 'rygg': 'back',
+  // nivå: «basics» har erstattet «grunn»
+  'grunn': 'basics', 'basic': 'basics', 'fundamentals': 'basics', 'fundamental': 'basics', 'grunnleggende': 'basics',
+  // nye hovedemner
+  'standing': 'staende', 'staaende': 'staende', 'stande': 'staende',
+  'leg-lock': 'beinlas', 'leg-locks': 'beinlas', 'leglock': 'beinlas', 'leglocks': 'beinlas', 'beinlaas': 'beinlas', 'leg-entanglement': 'beinlas',
+  'retention': 'guard-retention', 'guardretention': 'guard-retention',
+  'transition': 'overganger', 'transitions': 'overganger', 'overgang': 'overganger',
+  'rolling': 'sparring', 'rulling': 'sparring',
+  // teknikker
+  'halfguard': 'half-guard', 'closedguard': 'closed-guard', 'openguard': 'open-guard',
+  'lasso-guard': 'lassoguard', 'sit-up-guard': 'situp-guard', 'situpguard': 'situp-guard',
+  'single-leg-x': 'slx', 'leg-drag': 'legdrag', 'armdrag': 'arm-drag',
+  'rnc': 'rear-naked-choke', 'triangle': 'triangel', 'arm-bar': 'armbar',
+};
+// Ikke temaer i det hele tatt (f.eks. overskriften «tags» som har havnet i en celle).
+const DASH_TAG_FJERN = { 'tags': true, 'tag': true };
+const DASH_POSISJONER_ = ['guard', 'mount', 'sidekontroll', 'back', 'c2c', 'c2b', 'staende', 'turtle', 'beinlas'];
+
+// Rydder tag-lista til én økt. Rekkefølgen beholdes, duplikater fjernes.
+// «control»: sammen med en posisjon, eller alene, betyr det å holde/kontrollere
+// → pins. Står den bare sammen med submissions (uten posisjon), blir den stående.
+function dashRyddTags_(tags) {
+  const inn = (tags || []).map(t => dashSlug(t)).filter(Boolean);
+  const kanon = inn.filter(t => !DASH_TAG_FJERN[t]).map(t => DASH_TAG_SAMME[t] || t);
+  const harPosisjon = kanon.some(t => DASH_POSISJONER_.indexOf(t) >= 0);
+  const harSub = kanon.indexOf('submissions') >= 0;
+  const ut = [];
+  kanon.forEach(t => {
+    let x = t;
+    if (t === 'control' || t === 'kontroll') x = (harPosisjon || !harSub) ? 'pins' : 'control';
+    if (ut.indexOf(x) < 0) ut.push(x);
+  });
+  return ut;
+}
+
+// Kjøres manuelt fra editoren. Viser i loggen hva _ryddTags() ville endret —
+// ingenting skrives.
+function _ryddTagsProve() { return ryddTagsIArket_(true); }
+// Kjøres manuelt fra editoren. Skriver ryddede tags tilbake til «sessions».
+// Bare tags-kolonnen røres. Kjør _ryddTagsProve først.
+function _ryddTags() { return ryddTagsIArket_(false); }
+
+function ryddTagsIArket_(prove) {
+  const sh = sheet(SHEET_NAMES.sessions);
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) { Logger.log('Ingen økter.'); return { endret: 0 }; }
+  const kol = SESSION_COLS.indexOf('tags') + 1;
+  const range = sh.getRange(2, kol, lastRow - 1, 1);
+  const verdier = range.getValues();
+  const bytter = {};
+  let endret = 0;
+  for (let i = 0; i < verdier.length; i++) {
+    const for_ = String(verdier[i][0] || '');
+    if (!for_ || for_.trim().toLowerCase() === 'tags') continue;   // tom, eller overskriftsrad
+    const gamle = parseTagsRaa_(for_);
+    const nye = dashRyddTags_(gamle);
+    const etter = nye.join('|');
+    if (etter === for_) continue;
+    endret++;
+    gamle.forEach(g => {
+      const s = dashSlug(g);
+      if (nye.indexOf(s) >= 0) return;
+      const til = DASH_TAG_FJERN[s] ? '(fjernet)' : (DASH_TAG_SAMME[s] || (s === 'control' ? 'pins' : s));
+      const n = g + ' → ' + til;
+      bytter[n] = (bytter[n] || 0) + 1;
+    });
+    verdier[i][0] = etter;
+  }
+  Object.keys(bytter).sort((a, b) => bytter[b] - bytter[a]).forEach(k => Logger.log(bytter[k] + ' økter: ' + k));
+  Logger.log((prove ? 'PRØVE — ingenting skrevet. ' : 'Skrevet. ') + endret + ' økter ' + (prove ? 'ville blitt' : 'ble') + ' endret.');
+  if (!prove && endret) {
+    range.setValues(verdier);
+    dashCacheNullstill_();
+  }
+  return { endret: endret, bytter: bytter, prove: prove };
+}
+
 // En økt for 90 dager siden teller halvparten av en økt i dag.
 const DASH_INNHOLD_HALVERING = 90;
 
@@ -2982,16 +3080,18 @@ function safeIso(v) {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-function parseTags(v) {
+// Tags slik de står i arket, uten opprydding.
+function parseTagsRaa_(v) {
   if (!v) return [];
   if (Array.isArray(v)) return v;
   return String(v).split('|').map(s => s.trim()).filter(Boolean);
 }
+// Tags slik appene skal se dem: ryddet (dashRyddTags_).
+function parseTags(v) { return dashRyddTags_(parseTagsRaa_(v)); }
 
 function serializeTags(v) {
   if (!v) return '';
-  if (Array.isArray(v)) return v.join('|');
-  return String(v);
+  return dashRyddTags_(parseTagsRaa_(v)).join('|');
 }
 
 // Apps Script ContentService kan ikke sette HTTP-status — klienten må sjekke payload.ok.

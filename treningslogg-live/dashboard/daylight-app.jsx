@@ -846,8 +846,8 @@ function Avstemming() {
 // Tema-balanse: hva trenes det på? Fordeling av loggede økter på grupper og
 // kjernetemaer (posisjon + handling), med søkelys på hva som er underdekket
 // siste 90 dager. Kjernetaksonomien speiler trener-appens tags.
-const CORE_POS = ['guard','mount','sidekontroll','back','c2c','c2b'];
-const CORE_ACT = ['passing','escapes','submissions','takedowns','sweeps','pins'];
+const CORE_POS = ['guard','mount','sidekontroll','back','c2c','c2b','staende','turtle','beinlas'];
+const CORE_ACT = ['passing','escapes','submissions','takedowns','sweeps','pins','guard-retention','overganger','sparring'];
 // Etikettene ligger i dashboard-shared.jsx (DASH_GRUPPE_LABEL) — Innhold-fanen
 // hadde sin egen kopi av de samme seks gruppene.
 const GROUP_LABEL = DASH_GRUPPE_LABEL;
@@ -960,7 +960,7 @@ function OktRad({ o }){
       {apen && o.content && <div className="dim" style={{fontSize:12, marginTop:6, lineHeight:1.5, whiteSpace:'pre-wrap'}}>{o.content}</div>}
       {apen && spar && <div className="dim" style={{fontSize:12, marginTop:6}}>{spar}</div>}
       {apen && o.tags && o.tags.length > 0 && (
-        <div style={{display:'flex', gap:4, flexWrap:'wrap', marginTop:6}}>{o.tags.map(t => <span key={t} className="tag" style={{fontSize:11}}>{t}</span>)}</div>
+        <div style={{display:'flex', gap:4, flexWrap:'wrap', marginTop:6}}>{o.tags.map(t => <span key={t} className="tag" style={{fontSize:11}}>{calTagNavn(t)}</span>)}</div>
       )}
     </div>
   );

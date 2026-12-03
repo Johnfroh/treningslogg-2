@@ -201,7 +201,7 @@ function mrOktGruppe(s){
 function mrOktNivaa(s){
   const tags=(s.tags||[]).map(t=>String(t).toLowerCase());
   if(tags.includes('erfaren')) return 'erfaren';
-  if(tags.includes('grunn')) return 'grunn';
+  if(tags.includes('basics') || tags.includes('grunn')) return 'grunn';
   if(tags.includes('mix')) return 'mix';
   const t=(String(s.group||'')+' '+String(s.title||'')).toLowerCase();
   if(t.includes('erfaren') || t.includes('viderekommende')) return 'erfaren';

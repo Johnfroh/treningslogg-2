@@ -71,4 +71,13 @@ Send gjerne fila med SendUserFile samtidig.
   `app/desktop.jsx` (_mapClassToGroup), `apps-script/Code.gs`
   (dashNormGroup_), `dashboard/attendance-import.jsx` (_attGroup),
   `dashboard/calendar-app.jsx` + `daylight-app.jsx` (etiketter/farger).
-  Nivå (`grunn/erfaren/mix/junior`) er tags, ikke grupper.
+  Nivå (`basics/erfaren/mix/junior`) er tags, ikke grupper.
+- Hovedemner (tags): posisjon `guard / mount / sidekontroll / back / c2c / c2b /
+  staende / turtle / beinlas`, handling `passing / escapes / submissions /
+  takedowns / sweeps / pins / guard-retention / overganger / sparring`. Listene
+  står i `app/data.js`, `apps-script/Code.gs` (DASH_KJERNETAGS),
+  `dashboard/calendar-app.jsx` (CAL_TAGCATS), `daylight-app.jsx` (CORE_POS/ACT)
+  og `innhold-grafer.jsx` (IG_POS/ACT) — hold dem i synk.
+- Skrivemåter som betyr det samme slås sammen av `DASH_TAG_SAMME` i Code.gs
+  (fasit: rydder ved lesing og lagring). Speilet i `app/shared.js` (TAG_SAMME)
+  og `calendar-app.jsx` (CAL_TAG_SAMME) for forslag mens man skriver.

@@ -7,10 +7,10 @@
 const IG_UKER = 12;              // kolonner i ukekartet
 const IG_VARSEL_DAGER = 28;      // over dette: oransje «⚑» (ikke trent på 4 uker)
 const IG_ORD_MAKS = 40;          // ord i skyen
-const IG_POS = ['guard', 'mount', 'sidekontroll', 'back', 'c2c', 'c2b'];
-const IG_ACT = ['passing', 'escapes', 'submissions', 'takedowns', 'sweeps', 'pins'];
-const IG_NIVA = ['grunn', 'erfaren', 'mix', 'junior'];
-const IG_ETIKETT = { c2c: 'C2C', c2b: 'C2B' };
+const IG_POS = ['guard', 'mount', 'sidekontroll', 'back', 'c2c', 'c2b', 'staende', 'turtle', 'beinlas'];
+const IG_ACT = ['passing', 'escapes', 'submissions', 'takedowns', 'sweeps', 'pins', 'guard-retention', 'overganger', 'sparring'];
+const IG_NIVA = ['basics', 'erfaren', 'mix', 'junior'];
+const IG_ETIKETT = { c2c: 'C2C', c2b: 'C2B', staende: 'Stående', beinlas: 'Beinlås', 'guard-retention': 'Guard retention' };
 const igEtikett = (k) => IG_ETIKETT[k] || (k.charAt(0).toUpperCase() + k.slice(1));
 // Fire trinn i lavendel: ingen, 1, 2, 3+ økter samme uke.
 const IG_TRINN = ['var(--bar-bg)', '#C9C3FB', '#9C91F8', '#6A5CE8'];

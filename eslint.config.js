@@ -44,7 +44,7 @@ const projectGlobals = {
   PERIOD_OPTIONS: 'readonly',
   // shared.js — util
   pad: 'readonly', ymdM: 'readonly', parseYmdM: 'readonly',
-  sameMonth: 'readonly', slugifyTag: 'readonly', countTagUse: 'readonly', SparringTid: 'readonly',
+  sameMonth: 'readonly', slugifyTag: 'readonly', countTagUse: 'readonly', SparringTid: 'readonly', tagForslag: 'readonly',
   expandRecurring: 'readonly', isoWeek: 'readonly', refreshNowClock: 'readonly',
   NOW: 'readonly', TODAY_M: 'readonly',
   NORWAY_MONTHS: 'readonly', NORWAY_DAYS_SHORT: 'readonly',
@@ -176,7 +176,7 @@ module.exports = [
         // register-app.jsx
         Register: 'readonly',
         // calendar-app.jsx
-        Kalender: 'readonly', LogSessionModal: 'readonly', calSparringTekst: 'readonly',
+        Kalender: 'readonly', LogSessionModal: 'readonly', calSparringTekst: 'readonly', calTagNavn: 'readonly',
         // today-app.jsx
         Today: 'readonly', tdSkjulteIder: 'readonly', TD_BORTE_UKER: 'readonly',
         // settings-panels.jsx
