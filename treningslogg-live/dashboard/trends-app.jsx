@@ -359,9 +359,21 @@ function Kontrollstripe({ q, onEndre, vis, children }) {
   // «Alt» har ingen forrige periode — da er sammenligningen av. Valget
   // huskes (vises ikke som aktivt), så det gjelder igjen ved neste periode.
   const utenSammenligning = q.p === 'alt';
+  // Mobil: valgene tar ikke førsteskjermen. Flere felt blir én linje som
+  // åpnes ved behov; ett felt blir en rad med etikett og nedtrekk.
+  const [aapen, setAapen] = React.useState(false);
+  const flere = smal && felt.length > 1;
+  const valgtNavn = f => { const v = f.valg.find(x => x.id === q[f.key]); return v ? v.navn : ''; };
+  const sammendrag = felt.filter(f => !(f.key === 'c' && (utenSammenligning || q.c === 'ingen')))
+    .map(f => (f.key === 'c' ? 'mot ' + valgtNavn(f).toLowerCase() : valgtNavn(f))).join(' · ');
   return (
-    <div className="kstripe">
-      {felt.map(f => {
+    <div className={'kstripe' + (flere ? ' kstripe-fold' : smal ? ' kstripe-en' : '')}>
+      {flere && (
+        <button type="button" className="kstripe-sammendrag" aria-expanded={aapen} onClick={() => setAapen(v => !v)}>
+          <span>{sammendrag}</span><span className="kstripe-endre">{aapen ? 'Lukk' : 'Endre'}</span>
+        </button>
+      )}
+      {(!flere || aapen) && felt.map(f => {
         const av = f.key === 'c' && utenSammenligning;
         return (
           <div className="kstripe-felt" key={f.key} style={av ? { opacity: 0.45 } : undefined}
@@ -553,6 +565,7 @@ function TrFold({ id, tittel, meta, children }) {
 }
 
 function Trender({ kpis, charts, live, members, events, snapshots, departed, kategoriBytter, q, onEndreQ }) {
+  const smal = useSmal();
   const gruppe = q.g || 'alle';
   // Periodene slutter på siste hele uke med oppmøtedata — se periodeRange.
   const sisteUke = useTrMemo(() => sisteHeleUke(live), [live]);
@@ -745,14 +758,19 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
     <div>
       <Kontrollstripe q={{ p: q.p || '4u', c: q.c || 'forrige', g: gruppe }} onEndre={onEndreQ} />
 
-      <div className="dim" style={{ fontSize: 11.5, margin: '2px 2px 14px', lineHeight: 1.6 }}>
-        Viser <strong>{r.navn}</strong>{r.fra ? ` (${r.fra} → ${r.til})` : ''} for {gruppeNavn}
+      {(() => {
+        const tekst = <>Viser <strong>{r.navn}</strong>{r.fra ? ` (${r.fra} → ${r.til})` : ''} for {gruppeNavn}
         {rc ? <> — sammenlignet med <strong>{rc.navn}</strong> ({rc.fra} → {rc.til}).</>
           : (q.p || '4u') === 'alt' ? ' — uten sammenligning (velg en kortere periode for å sammenligne).' : ' — uten sammenligning.'}
         {' '}Periodene består av hele uker — inneværende uke kommer med når den er ferdig.
         {dataForsinket && <strong style={{ color: 'var(--coral-ink)' }}>{' '}Oppmøte er bare registrert til og med {fmtDate(oppmoteTil(live))}, så periodene slutter der.</strong>}
-        {kunSheets && ' Gruppefiltrering finnes bare for økter som ligger i Sheets (logget i appen eller importert) — Spond-historikken er gruppert på klassenavn, ikke gruppe. Innmeldinger og konvertering gjelder alltid hele klubben.'}
-      </div>
+        {kunSheets && ' Gruppefiltrering finnes bare for økter som ligger i Sheets (logget i appen eller importert) — Spond-historikken er gruppert på klassenavn, ikke gruppe. Innmeldinger og konvertering gjelder alltid hele klubben.'}</>;
+        // Mobil: forklaringen ligger sammenfoldet, så tallene kommer først.
+        return smal
+          ? <details className="slik-virker" style={{ margin: '0 2px 12px' }}><summary>Om perioden</summary>
+              <div className="dim" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>{tekst}</div></details>
+          : <div className="dim" style={{ fontSize: 11.5, margin: '2px 2px 14px', lineHeight: 1.6 }}>{tekst}</div>;
+      })()}
 
       <nav className="tr-hopp" aria-label="Hopp til seksjon">
         <span className="dim">Hopp til:</span>
