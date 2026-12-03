@@ -142,7 +142,7 @@ function OkonomiImportModal({ onClose }){
                 <div key={k} className="ok-monthrow"><span>{monthLabel(k)}</span><span className="tabular"><strong>{fmtN(parsed.months[k].netto)} kr</strong> <span className="muted">· {parsed.months[k].antall} betalinger</span></span></div>
               ))}
             </div>
-            <div className="import-note">Netto = etter Spond-avgifter. Avvik mot estimert MRR skyldes 6-mnd-abonnement, drop-in og familierabatt.</div>
+            <div className="import-note">Netto = etter Spond-avgifter. Avvik mot beregnet kontingent skyldes 6-mnd-abonnement, drop-in og familierabatt.</div>
             <div className="modal-foot">
               <button className="btn ghost" onClick={()=>setParsed(null)}>Velg en annen fil</button>
               <button className="btn primary" onClick={apply}>Legg til i trenden</button>

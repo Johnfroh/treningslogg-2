@@ -252,6 +252,12 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 .msok-tom { font-size:12px; color:var(--muted); padding:8px 10px; }
 
 /* «Slik virker listene» under kortene i I dag */
+.graf-forklaring { display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:10px; font-size:11.5px; color:var(--muted); }
+.graf-forklaring span { display:inline-flex; align-items:center; gap:6px; }
+.gf-boks { width:10px; height:10px; border-radius:2px; background:var(--accent); display:inline-block; }
+.gf-strek { width:14px; height:0; border-top:2px solid var(--ink); display:inline-block; }
+.gf-stiplet { width:14px; height:0; border-top:2px dashed var(--muted); display:inline-block; }
+.om-tallene { margin:10px 0 0; }
 .tr-hopp { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 2px 16px; font-size:12px; }
 .tr-fold > summary { cursor:pointer; list-style:none; border-top:1px solid var(--line); padding-top:16px; margin:14px 0; }
 .tr-fold[open] > summary { margin-bottom:14px; }
@@ -648,8 +654,8 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 .okbars { display:flex; align-items:flex-end; gap:14px; height:200px; padding:8px 4px 0; overflow-x:auto; }
 .okbar { flex:1 0 46px; min-width:46px; display:flex; flex-direction:column; align-items:center; height:100%; }
 .okbar-v { font-size:11px; color:var(--ink-soft); font-weight:600; margin-bottom:6px; }
-.okbar-track { width:100%; max-width:46px; flex:1; background:var(--bar-bg); border-radius:8px 8px 4px 4px; display:flex; flex-direction:column; justify-content:flex-end; overflow:hidden; }
-.okbar-fill { width:100%; background:linear-gradient(180deg, var(--green), #2a9d77); border-radius:8px 8px 0 0; min-height:3px; transition:height .3s ease; }
+.okbar-track { width:100%; max-width:46px; flex:1; background:transparent; border-bottom:1px solid var(--line-strong); border-radius:8px 8px 4px 4px; display:flex; flex-direction:column; justify-content:flex-end; overflow:hidden; }
+.okbar-fill { width:100%; background:var(--accent); border-radius:8px 8px 0 0; min-height:3px; transition:height .3s ease; }
 .okbar-l { font-size:11px; color:var(--muted); margin-top:8px; white-space:nowrap; }
 /* Samlet inntekt: stablede segmenter i samme track (kontingent/butikk/diverse) */
 .okbar-seg { width:100%; }

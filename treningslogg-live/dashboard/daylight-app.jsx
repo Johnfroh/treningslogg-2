@@ -503,7 +503,7 @@ function App() {
               const tip = 'Ferskhet pr. datakilde — merket følger den eldste. Grønn ≤7 dager, gul 8–21, rød >21.\n'
                 + f.kilder.map(k => `${k.navn}: ${k.ts==null ? 'aldri importert' : fmtDayMonth(k.ts)+' · '+k.days+' dager siden'}`).join('\n')
                 + (periode ? `\n\nPeriode: ${periode}` : '')
-                + `\nCheck-ins: ${fmtN(kpis.totals.totalCheckins + liveSince(kpis, live).total)}`;
+                + `\nOppmøter: ${fmtN(kpis.totals.totalCheckins + liveSince(kpis, live).total)}`;
               return (
                 <button type="button" className="pill pill-knapp" title={tip} aria-expanded={!!(merkeTips && merkeTips.id==='fersk')}
                   onClick={()=>visTips('fersk', tip)} style={{borderColor:color, color:tekstFarge, fontWeight:weight}}>
@@ -681,13 +681,17 @@ function KPI({ label, value, unit, delta, deltaClass, status }) {
   );
 }
 
+// title: helst det grafen FORTELLER («999 oppmøter — 4 % færre enn …»), ikke
+// en gjentakelse av overskriften over. Uten title og corner: ingen topplinje.
 function Tile({ title, corner, children, style }) {
   return (
     <div className="tile" style={style}>
-      <div className="tile-header">
-        <div className="tile-title">{title}</div>
-        {corner && <div className="tile-corner">{corner}</div>}
-      </div>
+      {(title || corner) && (
+        <div className="tile-header">
+          <div className="tile-title">{title}</div>
+          {corner && <div className="tile-corner">{corner}</div>}
+        </div>
+      )}
       {children}
     </div>
   );
@@ -864,7 +868,7 @@ function Innhold({ q, onEndreQ }){
   if (!data) return <div className="dim" style={{padding:20}}>Laster tema-balanse…</div>;
   const stripe = onEndreQ && <Kontrollstripe q={{ p, g: gruppe }} onEndre={onEndreQ} vis={['p','g']} />;
   if (!data.okter) return (
-    <div>{stripe}<Tile title="Innhold" corner="liste">
+    <div>{stripe}<Tile title="Innhold">
       <div className="dim" style={{fontSize:12}}>Innhold-fanen krever oppdatert Code.gs-backend (dashThemes sender med øktene).</div>
     </Tile></div>
   );
@@ -961,7 +965,7 @@ function OktOversikt({ okter, totalt, sok: sokUte, onSok }){
   const [antall, setAntall] = useState(OKT_SIDE);
 
   if (!okter) return (
-    <Tile title="Økter" corner="liste">
+    <Tile title="Økter">
       <div className="dim" style={{fontSize:12}}>Øktlisten krever oppdatert Code.gs-backend (dashThemes sender med øktene).</div>
     </Tile>
   );
@@ -1048,7 +1052,6 @@ function OktOversikt({ okter, totalt, sok: sokUte, onSok }){
 }
 
 // ── Trend-hjelpere: uke-serier pr. kategori / medlem (filtrert i trends-app) ──
-const KAT_COLORS = { 'Junior':'#B06FD6', 'Voksen':'#7B6EF6', 'Student':'#4F9BEA', 'Knøtte':'#F2825F', 'Familie':'#34B98C', 'Introkurs':'#E0B03A' };
 // «I dag»-fanen regner fallende oppmøte med memberTrendRows() i
 // dashboard-shared.jsx (alltid siste 26 uker, uavhengig av Trender-filteret).
 function TrendDelta({ now, prev }){
@@ -1068,17 +1071,17 @@ const endringTekst = (rc) => (rc ? `${rc.navn}` : 'forrige 4 uker');
 // Trend pr. medlemskategori: små ukesserier for perioden og gruppen som er
 // valgt øverst i Trender. `kat` = { kategori: { mandag: n } }, eller null når
 // backend er for gammel til å kunne filtrere på gruppe.
-function TrendPerGruppe({ kat, uker, r, rc, rcUfullstendig, fullFra }){
+function TrendPerGruppe({ kat, uker, vis, r, rc, rcUfullstendig, fullFra }){
   const groups = React.useMemo(()=>{
     if(!kat) return [];
     return Object.keys(kat).map(k=>{
       const series = uker.map(w=>kat[k][w]||0);
       const e = trendEndring(kat[k], series, r, rc);
-      return { kat: k, series, total: series.reduce((s,v)=>s+v,0), na: e.na, for: e.for };
+      return { kat: k, series, visSerie: vis.uker.map(w=>kat[k][w]||0), total: series.reduce((s,v)=>s+v,0), na: e.na, for: e.for };
     }).filter(g=>g.total>0 || g.for>0).sort((a,b)=>b.total-a.total);
-  }, [kat, uker, r, rc]);
+  }, [kat, uker, vis, r, rc]);
   if(!groups.length) return (
-    <Tile title="Trend per medlemskategori" corner="live">
+    <Tile>
       <div className="dim" style={{fontSize:12}}>{kat
         ? 'Ingen register-koblede oppmøter i perioden for dette utvalget.'
         : 'Gruppefilteret krever oppdatert Code.gs-backend (ny versjon i Apps Script).'}</div>
@@ -1087,7 +1090,6 @@ function TrendPerGruppe({ kat, uker, r, rc, rcUfullstendig, fullFra }){
   return (
     <div className="grid-3">
       {groups.map(g=>{
-        const c = KAT_COLORS[g.kat] || '#7B6EF6';
         return (
           <Tile key={g.kat} title={g.kat.toLowerCase()} corner={`${fmtN(g.total)} oppmøter`}>
             <div style={{display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:8, fontSize:12}}>
@@ -1096,8 +1098,9 @@ function TrendPerGruppe({ kat, uker, r, rc, rcUfullstendig, fullFra }){
                 : <>{endringTekst(rc)}: {g.for}</>}</span>
               {!rcUfullstendig && <TrendDelta now={g.na} prev={g.for}/>}
             </div>
-            <Spark data={g.series} height={64} color={c} fill={hexA(c, 0.12)}
-              labelAccessor={(d,i)=>ukeEtikett(uker[i])}/>
+            <Spark data={g.visSerie} height={64} color="var(--accent)" fill="var(--accent-soft)"
+              tvingSoyler={!!vis.toner} toner={vis.toner}
+              labelAccessor={(d,i)=>ukeEtikett(vis.uker[i])}/>
           </Tile>
         );
       })}
@@ -1112,7 +1115,7 @@ function TrendPerGruppe({ kat, uker, r, rc, rcUfullstendig, fullFra }){
 
 // Trend pr. medlem: velg medlem → ukesserie for perioden, pluss størst
 // endring opp/ned mot sammenligningsperioden. `mu` = { memberId: { mandag: n } }.
-function TrendPerMedlem({ mu, members, uker, r, rc }){
+function TrendPerMedlem({ mu, members, uker, vis, r, rc }){
   const rows = React.useMemo(()=>{
     if(!mu) return [];
     const byId = {}; (members||[]).forEach(m=>{ byId[m.id]=m; });
@@ -1125,7 +1128,7 @@ function TrendPerMedlem({ mu, members, uker, r, rc }){
   }, [mu, members, uker, r, rc]);
   const [selId, setSelId] = useState('');
   if(!rows.length) return (
-    <Tile title="Trend per medlem" corner="live">
+    <Tile>
       <div className="dim" style={{fontSize:12}}>{mu
         ? 'Ingen register-koblede oppmøter i perioden for dette utvalget.'
         : 'Gruppefilteret krever oppdatert Code.gs-backend (ny versjon i Apps Script).'}</div>
@@ -1144,7 +1147,7 @@ function TrendPerMedlem({ mu, members, uker, r, rc }){
   );
   return (
     <>
-      <Tile title="Trend per medlem" corner="live">
+      <Tile>
         <div style={{display:'flex', gap:14, alignItems:'center', marginBottom:12, flexWrap:'wrap'}}>
           <select value={sel.id} onChange={e=>setSelId(e.target.value)}
             style={{padding:'8px 12px', borderRadius:10, border:'1px solid var(--border)', background:'var(--card)', color:'var(--ink)', font:'inherit', fontSize:13}}>
@@ -1154,8 +1157,9 @@ function TrendPerMedlem({ mu, members, uker, r, rc }){
           <span className="dim" style={{fontSize:12}}>{rc ? 'perioden' : 'siste 4 uker'}: <strong style={{color:'var(--ink)'}}>{sel.na}</strong> · {endringTekst(rc)}: {sel.for}</span>
           <TrendDelta now={sel.na} prev={sel.for}/>
         </div>
-        <Spark data={sel.series} height={90} color="var(--accent)" fill="var(--accent-soft)"
-          labelAccessor={(d,i)=>ukeEtikett(uker[i])} showAxis/>
+        <Spark data={vis.uker.map(w=>mu[sel.id][w]||0)} height={110} color="var(--accent)" fill="var(--accent-soft)"
+          tvingSoyler={!!vis.toner} toner={vis.toner} verdier
+          labelAccessor={(d,i)=>ukeEtikett(vis.uker[i])} showAxis/>
       </Tile>
       {(opp.length>0 || ned.length>0) && (
         <div className="grid-2 tr-movers" style={{marginTop:16}}>
@@ -1185,7 +1189,7 @@ function OmDataene({ kpis, live, meta, isStyre, checkins, okter, apen }) {
           <div className="h">Grunnlag</div>
           <ul>
             <li>Periode: {periode || 'ingen datoer i grunnlaget ennå'}</li>
-            <li>Check-ins i hele grunnlaget: {fmtN(checkins)}</li>
+            <li>Oppmøter i hele grunnlaget: {fmtN(checkins)}</li>
             <li>Økter i hele grunnlaget: {fmtN(okter)} <span className="dim">(Spond-historikk + nyere økter i Sheets)</span></li>
             <li>Snitt pr. økt: {okter ? (checkins/okter).toFixed(1) : '—'} deltagere</li>
           </ul>
@@ -1267,7 +1271,7 @@ function Fordelinger({ kpis, members, filtrert }) {
       </div>
 
       <div className="grid-3">
-        <Tile title="Medlemstype" corner="kategori">
+        <Tile title="Medlemstype">
           <div style={{display:'flex', gap:14, alignItems:'center', marginTop:6, flexWrap:'wrap'}}>
             <Donut data={Object.entries(fd.byKategori).map(([k,v])=>({label:k, value:v}))}
               colors={COLORS} centerValue={aktiveU.length} centerLabel="aktive"/>
@@ -1281,10 +1285,10 @@ function Fordelinger({ kpis, members, filtrert }) {
             </div>
           </div>
         </Tile>
-        <Tile title="Aldersfordeling" corner="alder">
+        <Tile title="Aldersfordeling">
           <HBar data={Object.entries(fd.byAgeBucket).map(([k,v])=>({label:k, value:v}))} color="#5A8DB0" height={18}/>
         </Tile>
-        <Tile title="Kjønn" corner="kjonn">
+        <Tile title="Kjønn">
           <div style={{display:'flex', gap:14, alignItems:'center', flexWrap:'wrap'}}>
             <Donut data={Object.entries(fd.byKjonn).map(([k,v])=>({label:k, value:v}))}
               colors={['#4F9BEA','#F2825F','#C0BED2']}
@@ -1302,7 +1306,7 @@ function Fordelinger({ kpis, members, filtrert }) {
       </div>
 
       <div className="grid-2-1">
-        <Tile title="Belter — fordeling" corner="grading">
+        <Tile title="Belter — fordeling">
           {(() => {
             const rader = [
               {n:'Hvit', c:fd.byBelt['Hvit']||0, color:'#EFEDF8'},
@@ -1372,43 +1376,52 @@ function KohortSeksjon({ kpis, charts, departed }) {
   const t = kpis.totals;
   return (
     <>
-      <Tile title="Kohort" corner="retention">
-        <CohortBar cohorts={charts.cohorts} color1="#34B98C" color2="rgba(242,130,95,.35)"/>
-        <div style={{display:'flex', gap:14, fontSize:11, color:'var(--text-mut)', textTransform:'uppercase', letterSpacing:'.14em', marginTop:14}}>
-          <span><span style={{display:'inline-block',width:8,height:8,background:'#34B98C',marginRight:6}}/>fortsatt aktive</span>
-          <span><span style={{display:'inline-block',width:8,height:8,background:'rgba(242,130,95,.35)',marginRight:6}}/>sluttet</span>
-        </div>
-        <div className="dim" style={{fontSize:11, marginTop:14, lineHeight:1.6}}>
-          {(() => {
-            const cs = charts.cohorts.filter(c => c.signups > 0);
-            if(!cs.length) return 'Ingen innmeldingsår i grunnlaget ennå.';
-            const eldst = cs[0], ifjor = cs.length > 1 ? cs[cs.length-2] : cs[cs.length-1];
-            const aar = Number(AAR_NA) - Number(eldst.year);
-            return <>Av {eldst.signups} personer som meldte seg inn i {eldst.year} trener {eldst.stillActive} fortsatt
-              — det er {fmtPct(eldst.retention)} {aar>0 ? `${aar}-års-retention` : 'retention'}.
-              {ifjor.year !== eldst.year && <> Av {ifjor.signups} fra {ifjor.year} er {ifjor.stillActive} fortsatt aktive ({fmtPct(ifjor.retention)}).</>}</>;
-          })()}
-          {' '}Registeret viser bare dem som fortsatt trener, så inneværende år kan aldri få under 100 % her.
-        </div>
-      </Tile>
+      {(() => {
+        const cs = charts.cohorts.filter(c => c.signups > 0);
+        // Inneværende år: registeret viser bare dem som fortsatt trener, så
+        // året står alltid på 100 %. Det tegnes dempet og uten prosent.
+        const ferdige = cs.filter(c => String(c.year) !== String(AAR_NA));
+        const ifjor = ferdige.length ? ferdige[ferdige.length - 1] : null;
+        const eldst = ferdige.length > 1 ? ferdige[0] : null;
+        return (
+          <Tile title={ifjor
+            ? `Av ${ifjor.signups} som meldte seg inn i ${ifjor.year}, trener ${ifjor.stillActive} fortsatt (${fmtPct(ifjor.retention)})`
+            : 'Ingen hele innmeldingsår i grunnlaget ennå'}>
+            <CohortBar cohorts={charts.cohorts} color1="#34B98C" color2="rgba(242,130,95,.35)" iAar={AAR_NA}/>
+            <div className="graf-forklaring" style={{marginTop:14}}>
+              <span><i className="gf-boks" style={{background:'#34B98C'}}/>trener fortsatt</span>
+              <span><i className="gf-boks" style={{background:'rgba(242,130,95,.35)'}}/>har sluttet</span>
+              <span>tallene over søylene: fortsatt aktive / innmeldte det året</span>
+            </div>
+            <OmTallene>
+              {eldst && <>Av {eldst.signups} personer som meldte seg inn i {eldst.year} trener {eldst.stillActive} fortsatt ({fmtPct(eldst.retention)}). </>}
+              Inneværende år er dempet: registeret viser bare dem som fortsatt trener, så året kan aldri få under 100 %.
+            </OmTallene>
+          </Tile>
+        );
+      })()}
 
       <div className="grid-3" style={{marginTop:16}}>
-        <KPI label="Totalt deaktiverte" value={t.deactivated} delta={departed && departed.spond ? `personer · ${departed.holdtUtenfor||0} tilbake holdt utenfor` : departed && departed.total>0 ? `historisk + ${departed.total} sporet` : 'historisk grunnlag'} deltaClass="down"/>
-        <KPI label="Sluttet — snitt tid" value={(t.avgTenureDaysChurned/30).toFixed(1)} unit=" mnd"/>
-        <KPI label="Aktive — snitt tid" value={(t.avgTenureDaysActive/365).toFixed(1)} unit=" år" deltaClass="up"/>
+        <KPI label="Sluttet totalt" value={t.deactivated} delta={departed && departed.spond ? `personer · ${departed.holdtUtenfor||0} tilbake holdt utenfor` : departed && departed.total>0 ? `historisk + ${departed.total} sporet` : 'historisk grunnlag'} deltaClass="down"/>
+        <KPI label="De som sluttet ble i snitt" value={(t.avgTenureDaysChurned/30).toFixed(1).replace('.', ',')} unit=" mnd"/>
+        <KPI label="Dagens aktive har vært med i snitt" value={(t.avgTenureDaysActive/365).toFixed(1).replace('.', ',')} unit=" år" deltaClass="up"/>
       </div>
 
-      <div className="section-h">Deaktiveringer pr. år</div>
-      <Tile title="Deaktiveringer per år" corner="annual">
-        <HBar data={Object.entries(kpis.deactPerYear).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>({label:k, value:v}))} color="#C45838" height={22}/>
-        <div className="dim" style={{fontSize:11, marginTop:12, lineHeight:1.6}}>
+      <div className="section-h">Sluttet pr. år</div>
+      <Tile title={(() => {
+        const e = Object.entries(kpis.deactPerYear).filter(x => x[0] !== String(AAR_NA)).sort((x, y) => y[1] - x[1])[0];
+        const iaar = kpis.deactPerYear[AAR_NA];
+        return e ? `Flest sluttet i ${e[0]} (${fmtN(e[1])})${iaar != null ? ` — hittil i ${AAR_NA}: ${fmtN(iaar)}` : ''}` : null;
+      })()}>
+        <HBar data={Object.entries(kpis.deactPerYear).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>({label: k === String(AAR_NA) ? k + ' (hittil)' : k, value:v}))} color="var(--coral)" height={22}/>
+        <OmTallene>
           {departed && departed.spond
             ? <>Avgang kommer fra Spond-eksporten av tidligere medlemmer (Data → Tidligere medlemmer), én gang pr. person. Den som er medlem i dag, telles ikke som sluttet. Nye avganger mellom eksportene fanges av medlemsimporten.</>
             : departed && departed.fra
             ? <>Fra {fmtDate(departed.fra)} registreres avgang automatisk: hver medlemsimport noterer hvem som er falt ut siden forrige gang. Årene før det kommer fra det historiske grunnlaget.</>
             : <>Avgang før i dag kommer fra det historiske grunnlaget. Fra nå av noterer hver medlemsimport hvem som er falt ut siden forrige import.</>}
           {departed && departed.introTotal > 0 && <> Avsluttede introkurs der deltakeren ikke ble medlem, telles ikke som avgang ({departed.introTotal} i alt) — se konverteringen.</>}
-        </div>
+        </OmTallene>
       </Tile>
     </>
   );
@@ -1421,7 +1434,7 @@ function KohortSeksjon({ kpis, charts, departed }) {
 function Funnel({ na, forrige, r, rc, konv }) {
   const andel = t => (t && t.av >= INTRO_MIN_FOR_PROSENT ? t.fast / t.av : null);
   if (!na) return (
-    <Tile title="Konvertering" corner={r.navn}>
+    <Tile>
       <div className="dim" style={{fontSize:12}}>Ingen innmeldinger i perioden.</div>
     </Tile>
   );
@@ -1436,11 +1449,11 @@ function Funnel({ na, forrige, r, rc, konv }) {
       sub: na.parkert ? `${na.borte} ute av registeret · ${na.parkert} parkert` : 'ikke lenger i registeret' },
   ];
   return (
-    <Tile title="Konvertering" corner={r.navn}>
+    <Tile title={`Av ${fmtN(na.av)} som meldte seg inn ${r.navn}, er ${fmtN(na.fast)} faste medlemmer nå${pst != null ? ` (${Math.round(pst*100)} %)` : ''}`}>
       <div style={{display:'flex', gap:24, padding:'10px 0', alignItems:'flex-start', flexWrap:'wrap'}}>
         {trinn.map(t => (
           <div key={t.lbl} style={{flex:1, minWidth:130}}>
-            <div className="muted" style={{fontSize:11, letterSpacing:'.18em', textTransform:'uppercase'}}>{t.lbl}</div>
+            <div className="muted" style={{fontSize:12, fontWeight:600}}>{t.lbl}</div>
             <div style={{fontSize:36, fontWeight:700, color: t.farge || 'var(--ink)'}}>{fmtN(t.v)}</div>
             <div className="dim" style={{fontSize:11}}>{t.sub}</div>
           </div>
@@ -1455,13 +1468,13 @@ function Funnel({ na, forrige, r, rc, konv }) {
           {konv.start && konv.start > (r.fra || '') && <span className="dim"> Spores fra {fmtDate(konv.start)}.</span>}
         </div>
       )}
-      <div className="dim" style={{fontSize:11, padding:'12px 0 0', borderTop:'1px solid var(--border)', marginTop:8, lineHeight:1.6}}>
+      <OmTallene>
         {rc && (forrige
           ? <>Til sammenligning: av {forrige.av} innmeldte i {rc.navn} er {forrige.fast} faste nå{pstFor != null ? ` (${Math.round(pstFor*100)} %)` : ''}. Et eldre kull har hatt lengre tid på å bestemme seg, så tallene er ikke helt like å lese. </>
           : <>Ingen innmeldinger i {rc.navn} å sammenligne med. </>)}
-        Funnelen følger alle som meldte seg inn i perioden — også dem som meldte seg rett inn som medlem — så «fast medlem nå» er ikke det samme som konverteringen fra introkurs.
+        Tallene følger alle som meldte seg inn i perioden — også dem som meldte seg rett inn som medlem — så «fast medlem nå» er ikke det samme som overgangen fra introkurs.
         Den står i linja over: hver medlemsimport lagrer hvem som går fra introkurs til medlemskap, og hvem som slutter som introdeltaker.
-      </div>
+      </OmTallene>
     </Tile>
   );
 }
@@ -1551,7 +1564,16 @@ function Okonomi({ kpis, charts }) {
         // Kalendermåneder i perioden — samme utsnitt som Vipps-delen under.
         const shown = keys.filter(iOkPeriode);
         const totOf = k => byYm[k].kont + byYm[k].but + byYm[k].div;
-        const maxT = Math.max(1, ...shown.map(totOf));
+        // Måneder før kontingenten ble importert har bare varesalg og ser ut
+        // som et krakk i grafen. De holdes utenfor søylene (men ikke summene).
+        const forsteKont = shown.find(k => byYm[k].kont > 0);
+        const iGraf = forsteKont ? shown.filter(k => k >= forsteKont) : shown;
+        const utelatt = shown.length - iGraf.length;
+        const maxT = Math.max(1, ...iGraf.map(totOf));
+        const kortMnd = k => MND_NO[parseInt(k.slice(5,7),10)-1] + ' ’' + k.slice(2,4);
+        const tusen = v => fmtN(Math.round(v/1000)) + 'k';
+        const hoy = iGraf.slice().sort((a,b)=>totOf(b)-totOf(a))[0];
+        const lav = iGraf.slice().sort((a,b)=>totOf(a)-totOf(b))[0];
         // KPI-ene følger valgt periode (chips), ikke kalenderåret.
         const sumP = f => shown.reduce((s,k)=>s+byYm[k][f],0);
         const kontP = sumP('kont'), butP = sumP('but'), divP = sumP('div');
@@ -1591,9 +1613,9 @@ function Okonomi({ kpis, charts }) {
           };
         })();
         const SEG = [
-          { f:'div',  farge:'var(--amber)',  navn:'Diverse (historisk Vipps)' },
-          { f:'but',  farge:'var(--accent)', navn:'Butikk (Vipps)' },
-          { f:'kont', farge:'var(--green)',  navn:'Kontingent (Spond)' },
+          { f:'div',  farge:'#D9A22E',       navn:'Diverse (historisk Vipps)' },
+          { f:'but',  farge:'var(--blue)',   navn:'Butikk (Vipps)' },
+          { f:'kont', farge:'var(--accent)', navn:'Kontingent (Spond)' },
         ];
         return (
           <>
@@ -1622,9 +1644,9 @@ function Okonomi({ kpis, charts }) {
               )}
               <KPI label="Snitt pr. måned" value={shown.length ? fmtN(Math.round(totP/shown.length)) : '—'} unit=" kr" delta={`${shown.length} mnd med data`}/>
             </div>
-            <Tile title="Samlet per måned" corner="stablet">
+            <Tile title={iGraf.length > 1 ? `Høyeste måned: ${kortMnd(hoy)} (${tusen(totOf(hoy))}) — laveste: ${kortMnd(lav)} (${tusen(totOf(lav))})` : 'Samlet per måned'}>
               <div className="okbars" ref={samletRef}>
-                {shown.map(k=>{
+                {iGraf.map(k=>{
                   const b = byYm[k];
                   const segs = SEG.filter(s=>b[s.f]>0);
                   return (
@@ -1640,7 +1662,7 @@ function Okonomi({ kpis, charts }) {
                       </div>
                       <div className="okbar-l" title={monthLabel(k)}>
                         {MND_NO[parseInt(k.slice(5,7),10)-1]}
-                        {(k.slice(5,7)==='01' || k===shown[0]) ? ' ’'+k.slice(2,4) : ''}
+                        {(k.slice(5,7)==='01' || k===iGraf[0]) ? ' ’'+k.slice(2,4) : ''}
                       </div>
                     </div>
                   );
@@ -1651,6 +1673,11 @@ function Okonomi({ kpis, charts }) {
                   <span key={s.f}><i style={{background:s.farge}}/>{s.navn}</span>
                 ))}
               </div>
+              {utelatt > 0 && (
+                <div className="dim" style={{fontSize:11.5, marginTop:10}}>
+                  Kontingent er importert fra {monthLabel(forsteKont)}. {utelatt} {utelatt===1?'tidligere måned':'tidligere måneder'} med bare varesalg er ikke tegnet, men er med i summene over.
+                </div>
+              )}
             </Tile>
           </>
         );
@@ -1672,8 +1699,12 @@ function Okonomi({ kpis, charts }) {
       {latest && Object.keys(latest.byKategori).length>0 && (
         <>
         <div className="section-h" style={{marginTop:26}}>Inntekt pr. kategori<span className="meta">{monthLabel(latestKey)} · netto</span></div>
-        <Tile title="Netto per medlemstype" corner="kategori">
-          <HBar data={Object.entries(latest.byKategori).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k, value:v}))} color="var(--green)" height={20}/>
+        <Tile title={(() => {
+          const e = Object.entries(latest.byKategori).sort((a,b)=>b[1]-a[1]);
+          const sum = e.reduce((x,y)=>x+y[1],0);
+          return sum > 0 ? `${e[0][0]} står for ${Math.round(e[0][1]/sum*100)} % av kontingenten` : null;
+        })()}>
+          <HBar data={Object.entries(latest.byKategori).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k, value:v}))} color="var(--accent)" height={20}/>
         </Tile>
         </>
       )}
@@ -1705,7 +1736,7 @@ function Okonomi({ kpis, charts }) {
               </span>
             </div>
             {vm.length === 0 ? (
-              <Tile title="Utsalg" corner="vipps">
+              <Tile title="Utsalg">
                 <div className="muted" style={{padding:24, fontSize:13, lineHeight:1.7}}>
                   Ingen Vipps-data importert ennå. Last ned <strong>oppgjørsrapport (.csv)</strong> og <strong>salgsrapport (.xlsx)</strong> fra portal.vipps.no for hele perioden, og klikk «Importer Vipps».
                 </div>
@@ -1718,7 +1749,7 @@ function Okonomi({ kpis, charts }) {
                   <KPI label="Snitt pr. ordre" value={antallYr ? fmtN(Math.round(nettoYr/antallYr)) : '—'} unit=" kr"/>
                   <KPI label="Netto totalt" value={fmtN(Math.round(vm.filter(m=>m.stream==='butikk').reduce((s,m)=>s+m.netto,0)))} unit=" kr" delta="butikken · all historikk"/>
                 </div>
-                <Tile title={`Netto per måned · ${VIPPS_STREAM_LABEL[vStream].toLowerCase()}`} corner="vipps">
+                <Tile title={`Netto per måned · ${VIPPS_STREAM_LABEL[vStream].toLowerCase()}`}>
                   {shown.length > 0 ? (
                     <div className="okbars" ref={vippsRef}>
                       {shown.map(m=>(
@@ -1738,8 +1769,8 @@ function Okonomi({ kpis, charts }) {
                 {vp.length > 0 && (
                   <>
                     <div className="section-h" style={{marginTop:26}}>Hva selger<span className="meta">vippsbutikken · all historikk (salgsrapporten har ikke måned) · brutto</span></div>
-                    <Tile title="Produkttopp" corner="salgsrapport">
-                      <HBar data={vp.slice(0,12).map(p=>({label:`${p.navn} · ${p.antall} stk`, value:p.belop}))} color="var(--accent)" height={20}/>
+                    <Tile>
+                      <HBar data={vp.slice().sort((a,b)=>b.belop-a.belop).slice(0,12).map(p=>({label:`${p.navn} · ${p.antall} stk`, value:p.belop}))} color="var(--accent)" height={20} labelWidth={260}/>
                     </Tile>
                   </>
                 )}
@@ -1756,15 +1787,15 @@ function Okonomi({ kpis, charts }) {
         Beregnet ut fra antall aktive medlemmer × pris pr. medlemstype. Junior-semesterpris (1500,-) fordelt over 6 mnd. Tar ikke hensyn til intro-kurs, drop-in eller arrangementsinntekter.
       </div>
       <div className="grid-4">
-        <KPI label="Estimert MRR" value={fmtN(t.mrr)} unit=" kr" delta="månedlig kontingent"/>
-        <KPI label="Estimert ARR" value={fmtN(t.arr)} unit=" kr" delta="× 12"/>
+        <KPI label="Beregnet kontingent pr. måned" value={fmtN(t.mrr)} unit=" kr" delta="medlemmer × pris"/>
+        <KPI label="Beregnet kontingent pr. år" value={fmtN(t.arr)} unit=" kr" delta="måneden × 12"/>
         <KPI label="Snitt pr. medlem" value={t.activeMembers ? fmtN(t.mrr/t.activeMembers) : '—'} unit=" kr/mnd"/>
         <KPI label="Betalende medlemmer" value={charts.pricing.filter(p=>p.monthly>0).reduce((s,p)=>s+p.count,0)} delta={`av ${t.activeMembers} aktive`}/>
       </div>
       <div className="section-h">Inntekt pr. medlemstype</div>
-      <Tile title="Inntekt per medlemstype" corner="mrr">
+      <Tile>
         <table className="t">
-          <thead><tr><th>Medlemstype</th><th className="num">Antall</th><th className="num">Pris/mnd</th><th className="num">MRR</th><th className="num">Andel</th></tr></thead>
+          <thead><tr><th>Medlemstype</th><th className="num">Antall</th><th className="num">Pris/mnd</th><th className="num">Pr. måned</th><th className="num">Andel</th></tr></thead>
           <tbody>
             {charts.pricing.map(p=>(
               <tr key={p.type}>
@@ -1788,12 +1819,12 @@ function Okonomi({ kpis, charts }) {
 
       <div className="section-h">Sammensetning av inntekt</div>
       <div className="grid-1-2">
-        <Tile title="MRR-mix" corner="donut">
+        <Tile title="Fordeling">
           <Donut data={charts.pricing.filter(p=>p.mrr>0).map(p=>({label:p.type, value:p.mrr}))}
                  size={220} thickness={32} colors={COLORS}
                  centerValue={fmtN(t.mrr)} centerLabel="kr/mnd"/>
         </Tile>
-        <Tile title="MRR pr. tier" corner="ranking">
+        <Tile title="Pr. medlemstype">
           <HBar data={charts.pricing.filter(p=>p.mrr>0).map(p=>({label:p.type.split(' ').slice(0,3).join(' '), value:p.mrr}))} color="var(--accent)" height={22}/>
         </Tile>
       </div>

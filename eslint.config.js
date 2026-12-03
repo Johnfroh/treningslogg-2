@@ -115,7 +115,7 @@ module.exports = [
         fmtN: 'readonly', fmtKr: 'readonly', fmtPct: 'readonly', WD: 'readonly',
         HBar: 'readonly', Spark: 'readonly', Donut: 'readonly',
         CohortBar: 'readonly',
-        MemberOpenCtx: 'readonly', useMemberOpen: 'readonly', MemberLink: 'readonly', Info: 'readonly',
+        MemberOpenCtx: 'readonly', useMemberOpen: 'readonly', MemberLink: 'readonly', Info: 'readonly', OmTallene: 'readonly',
         sum4: 'readonly', memberTrendRows: 'readonly', innmeldinger: 'readonly',
         isoLokal: 'readonly', isoPluss: 'readonly', isoMandag: 'readonly',
         oppmoteTil: 'readonly', oppmoteRef: 'readonly', dagerUtenOppmote: 'readonly',
