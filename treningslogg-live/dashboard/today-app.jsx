@@ -409,7 +409,9 @@ function Today({ members, live, thresholds, q, onEndreQ }){
           status={harTrend && synlige(fallende, skjultFall) > 0 ? 'handling' : null}/>
       </div>
 
-      <div className="dim" style={{fontSize:11, margin:'6px 2px 0', lineHeight:1.6}}>
+      <details className="slik-virker">
+        <summary>Slik virker listene</summary>
+        <div className="dim" style={{fontSize:12, marginTop:6, lineHeight:1.6}}>
         Listene bygger på «Sist sett», «Sist gradert» og oppmøtetall i registeret — ingen nye datakilder.
         Terskler endres i Innstillinger (⚙ øverst). Klikk en rad for å åpne medlemsprofilen;
         «Kontaktet» skjuler den i {TD_KONTAKTET_DAGER} dager, «Utsett» i {TD_UTSETT_DAGER}.
@@ -417,7 +419,8 @@ function Today({ members, live, thresholds, q, onEndreQ }){
         er borte over {TD_BORTE_UKER} uker står ikke også som stille.
         {' '}Uker uten oppmøte regnes fram til siste registrerte oppmøte ({fmtDate(refDato)}), og
         «fallende» sammenligner hele uker.
-      </div>
+        </div>
+      </details>
       {refEtterslep >= 10 && (
         <div style={{fontSize:12, margin:'8px 2px 0', color:'var(--coral-ink)', fontWeight:600}}>
           Oppmøte er ikke registrert på {refEtterslep} dager (sist {fmtDate(refDato)}). Listene viser situasjonen
