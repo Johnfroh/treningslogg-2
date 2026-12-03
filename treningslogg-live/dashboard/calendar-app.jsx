@@ -252,6 +252,163 @@ function calGruppe(raw){
   return 'ukjent';
 }
 
+/* ---------- Hurtigutfylling: flere økter i ett vindu ----------
+   Brukes bak «Mangler innhold» (Kalender) og «Uten innhold» (Innhold). Hver økt
+   er en rad med tittel, trener, innhold, sparringtid og temaer — alt kan fylles
+   ut uten å åpne et skjema pr. økt. Radene fryses når vinduet åpnes, så en økt
+   ikke hopper bort mens man skriver; foreldren henter ferske tall ved lukking.
+   Bare feltene som vises her sendes (updateSession fletter med resten). */
+const calRaskFelt = o => ({
+  title: o.title || '', trainer: o.trainer || '', content: o.content || '',
+  tags: (o.tags || []).slice(),
+  posSparMin: o.posSparMin != null ? o.posSparMin : null, friSparMin: o.friSparMin != null ? o.friSparMin : null,
+});
+// Forslag mens man skriver et eget tema (samme regel som i LogSessionModal).
+function calTagTreff(tekst, valgte, kjenteTags){
+  const q = calSlugRaa(tekst);
+  if(!q) return [];
+  const gamle = new Set(Object.keys(CAL_TAG_SAMME).filter(k=>k.indexOf(q)===0).map(k=>CAL_TAG_SAMME[k]));
+  const alle = CAL_TAGCATS.flatMap(c=>c.tags).concat(CAL_NIVAA, kjenteTags || []);
+  return Array.from(new Set(alle)).filter(t=>!valgte.includes(t))
+    .map(t=>({ t, i: Math.min(...[t.indexOf(q), calSlugRaa(calTagNavn(t)).indexOf(q)].filter(x=>x>=0).concat(gamle.has(t) ? 0.5 : 99)) }))
+    .filter(x=>x.i<99).sort((a,b)=>a.i-b.i).slice(0,6).map(x=>x.t);
+}
+
+function RaskRad({ okt, utkast, status, endret, trainerNames, kjenteTags, onEndre, onLagre }){
+  const [eget, setEget] = React.useState('');
+  const faste = new Set(CAL_TAGCATS.flatMap(c=>c.tags).concat(CAL_NIVAA));
+  const toggle = t => onEndre({ tags: utkast.tags.includes(t) ? utkast.tags.filter(x=>x!==t) : utkast.tags.concat(t) });
+  const leggTil = () => { const s = calSlug(eget); if(s && !utkast.tags.includes(s)) onEndre({ tags: utkast.tags.concat(s) }); setEget(''); };
+  const treff = calTagTreff(eget, utkast.tags, kjenteTags);
+  const farge = (window.DASH_GRUPPE_FARGE && DASH_GRUPPE_FARGE[okt.group]) || CAL_GROUP_COLOR[okt.group] || 'var(--muted)';
+  const gNavn = (window.DASH_GRUPPE_LABEL && DASH_GRUPPE_LABEL[okt.group]) || okt.group;
+  const navn = trainerNames.includes(utkast.trainer) || !utkast.trainer ? trainerNames : trainerNames.concat(utkast.trainer);
+  const brikke = (t, c) => {
+    const pa = utkast.tags.includes(t);
+    return <button key={t} type="button" className="rask-brikke" aria-pressed={pa} onClick={()=>toggle(t)}
+      style={{ background: pa ? c : 'transparent', color: pa ? '#fff' : 'var(--ink)', borderColor: c }}>{calTagNavn(t)}</button>;
+  };
+  return (
+    <div className={'rask-rad' + (status==='lagret' && !endret ? ' ferdig' : '')}>
+      <div className="rask-kol">
+        <div className="rask-meta">
+          <span className="tag" style={{background:farge,color:'#fff'}}>{gNavn}</span>
+          <strong>{fmtDate(okt.date)}{okt.time ? ' · '+okt.time : ''}</strong>
+          {okt.attendance!=null && okt.attendance!=='' && <span className="dim">{okt.attendance} oppmøtt</span>}
+        </div>
+        <label className="rask-fld"><span>Tittel</span>
+          <input type="text" value={utkast.title} placeholder="f.eks. closed guard — kimura" onChange={e=>onEndre({ title: e.target.value })}/></label>
+        <label className="rask-fld"><span>Trener</span>
+          <select value={utkast.trainer} onChange={e=>onEndre({ trainer: e.target.value })}>
+            <option value="">— ingen —</option>
+            {navn.map(n=><option key={n} value={n}>{n}</option>)}
+          </select></label>
+      </div>
+      <div className="rask-kol">
+        <label className="rask-fld"><span>Innhold</span>
+          <textarea rows={4} value={utkast.content} placeholder="hva ble trent — teknikker, drillinger, sparring …" onChange={e=>onEndre({ content: e.target.value })}/></label>
+        <div className="rask-to">
+          {CAL_SPARRING.map(f=>(
+            <label className="rask-fld" key={f.key}><span>{f.label}</span>
+              <select value={utkast[f.key]==null ? '' : String(utkast[f.key])} onChange={e=>onEndre({ [f.key]: e.target.value==='' ? null : Number(e.target.value) })}>
+                <option value="">ikke ført</option>
+                {CAL_SPARRING_MIN.map(m=><option key={m} value={m}>{m===0 ? 'ingen' : m+' min'}</option>)}
+              </select></label>
+          ))}
+        </div>
+      </div>
+      <div className="rask-kol">
+        {CAL_TAGCATS.map(cat=>(
+          <div className="rask-fld" key={cat.kind}><span>{cat.label}</span>
+            <div className="rask-brikker">{cat.tags.map(t=>brikke(t, cat.color))}</div></div>
+        ))}
+        <div className="rask-fld"><span>Nivå og egne temaer</span>
+          <div className="rask-brikker">
+            {CAL_NIVAA.map(t=>brikke(t, 'var(--accent)'))}
+            {utkast.tags.filter(t=>!faste.has(t)).map(t=>(
+              <button key={t} type="button" className="rask-brikke" style={{background:'var(--ink)',color:'#fff',borderColor:'var(--ink)'}} onClick={()=>toggle(t)} title="trykk for å fjerne">{t} ✕</button>
+            ))}
+          </div>
+          {treff.length>0 && <div className="rask-brikker" style={{marginTop:6}}>
+            {treff.map(t=><button key={t} type="button" className="rask-brikke tag-forslag" style={{borderStyle:'dashed'}} onClick={()=>{ toggle(t); setEget(''); }}>+ {calTagNavn(t)}</button>)}
+          </div>}
+          <input type="text" style={{marginTop:6}} placeholder="eget tema — skriv, så kommer forslag" value={eget}
+            onChange={e=>setEget(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter'){ e.preventDefault(); leggTil(); } }}/>
+        </div>
+      </div>
+      <div className="rask-fot">
+        <span className={'rask-status' + (status && status.indexOf('feil')===0 ? ' feil' : '')}>
+          {status==='lagrer' ? 'Lagrer …' : status && status.indexOf('feil')===0 ? status : endret ? 'Endret — ikke lagret' : status==='lagret' ? '✓ Lagret' : ''}
+        </span>
+        <button type="button" className="btn primary sm" disabled={!endret || status==='lagrer'} onClick={onLagre}>Lagre</button>
+      </div>
+    </div>
+  );
+}
+
+function RaskUtfylling({ tittel, under, okter, ekstra, ekstraNavn, trainers, kjenteTags, onClose }){
+  // Frosset utvalg: det som manglet da vinduet ble åpnet.
+  const [rader] = React.useState(() => (okter || []).slice());
+  const [ekstraRader] = React.useState(() => (ekstra || []).slice());
+  const [visEkstra, setVisEkstra] = React.useState(false);
+  const alle = visEkstra ? rader.concat(ekstraRader) : rader;
+  const [grunn, setGrunn] = React.useState(() => { const o = {}; rader.concat(ekstraRader).forEach(x => { o[x.id] = calRaskFelt(x); }); return o; });
+  const [utkast, setUtkast] = React.useState(grunn);
+  const [status, setStatus] = React.useState({});
+  const trainerNames = (trainers || []).filter(t=>t.active!==false).map(t=>t.name);
+  const erEndret = id => JSON.stringify(utkast[id]) !== JSON.stringify(grunn[id]);
+  const endrede = alle.filter(x=>erEndret(x.id));
+  const lagre = async id => {
+    const felt = utkast[id];
+    setStatus(s=>({ ...s, [id]: 'lagrer' }));
+    try {
+      await DASH_API.updateSession(id, { ...felt, title: felt.title.trim() });
+      setGrunn(g=>({ ...g, [id]: felt }));
+      setStatus(s=>({ ...s, [id]: 'lagret' }));
+    } catch(e){ setStatus(s=>({ ...s, [id]: 'feil: ' + (e.message || 'lagring feilet') })); }
+  };
+  // Én om gangen — Apps Script tåler dårlig mange samtidige skrivinger.
+  const lagreAlle = async () => { for(const x of endrede) await lagre(x.id); };
+  const opptatt = Object.keys(status).some(k=>status[k]==='lagrer');
+  const lukk = () => { if(endrede.length && !window.confirm(`${endrede.length} ${endrede.length===1?'økt har':'økter har'} endringer som ikke er lagret. Lukke likevel?`)) return; onClose(); };
+  const lagret = Object.keys(status).filter(k=>status[k]==='lagret').length;
+  return (
+    <div className="modal-backdrop" onClick={lukk}>
+      <div className="modal rask" onClick={e=>e.stopPropagation()}>
+        <div className="rask-topp">
+          <div>
+            <div className="grav-tittel">{tittel}</div>
+            <div className="dim" style={{fontSize:12,marginTop:2}}>
+              {rader.length} {rader.length===1?'økt':'økter'}{under ? ' · '+under : ''}. Fyll ut rett i lista — lagre én og én, eller alle nederst.
+            </div>
+          </div>
+          <button type="button" className="btn ghost sm" aria-label="Lukk" onClick={lukk}>✕</button>
+        </div>
+        <div className="rask-liste">
+          {alle.length===0 && <div className="dim" style={{padding:'24px 4px',fontSize:13}}>Ingen økter mangler innhold her.</div>}
+          {alle.map(x=>(
+            <RaskRad key={x.id} okt={x} utkast={utkast[x.id]} status={status[x.id]} endret={erEndret(x.id)}
+              trainerNames={trainerNames} kjenteTags={kjenteTags}
+              onEndre={d=>setUtkast(u=>({ ...u, [x.id]: { ...u[x.id], ...d } }))} onLagre={()=>lagre(x.id)}/>
+          ))}
+          {ekstraRader.length>0 && (
+            <button type="button" className="lenke-knapp" style={{margin:'12px 4px'}} onClick={()=>setVisEkstra(v=>!v)}>
+              {visEkstra ? 'Skjul' : 'Vis'} {ekstraNavn || 'flere'} ({ekstraRader.length})
+            </button>
+          )}
+        </div>
+        <div className="rask-bunn">
+          <span className="dim" style={{fontSize:12}}>{lagret>0 ? `${lagret} lagret · ` : ''}{endrede.length ? `${endrede.length} med endringer som ikke er lagret` : 'ingen ulagrede endringer'}</span>
+          <span style={{display:'flex',gap:8}}>
+            <button type="button" className="btn ghost" onClick={lukk}>Lukk</button>
+            <button type="button" className="btn primary" disabled={!endrede.length || opptatt} onClick={lagreAlle}>{opptatt ? 'Lagrer …' : `Lagre alle${endrede.length ? ' ('+endrede.length+')' : ''}`}</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const calUtenInnhold = x => !(String(x.content||'').trim() || (x.tags&&x.tags.length));
 
 /* Lista bak «Mangler innhold» / «Mangler oppmøte»: økter i måneden som ikke er
@@ -447,7 +604,10 @@ function Kalender({ q, onEndreQ }){
         </Tile>
       </div>
 
-      {mangler && !modal && <ManglerListe type={mangler} rader={manglerRader} maaned={`${MND_FULL[m]} ${y}`}
+      {mangler==='innhold' && !modal && <RaskUtfylling tittel={`Mangler innhold · ${MND_FULL[m]} ${y}`} under={gruppeNavnAv(gruppe)}
+        okter={manglerRader.filter(x=>x.group!=='åpen matte')} ekstra={manglerRader.filter(x=>x.group==='åpen matte')} ekstraNavn="åpen matte — normalt uten innhold"
+        trainers={data.trainers} kjenteTags={kjenteTags} onClose={()=>{ setMangler(null); load(); }}/>}
+      {mangler==='oppmote' && !modal && <ManglerListe type={mangler} rader={manglerRader} maaned={`${MND_FULL[m]} ${y}`}
         onVelg={it=>setModal({ initial: it })} onClose={()=>setMangler(null)}/>}
       {modal && <LogSessionModal
         initial={modal.initial || null}
@@ -461,4 +621,4 @@ function Kalender({ q, onEndreQ }){
   );
 }
 
-Object.assign(window, { Kalender, LogSessionModal, calSparringTekst, calTagNavn });
+Object.assign(window, { RaskUtfylling, Kalender, LogSessionModal, calSparringTekst, calTagNavn });

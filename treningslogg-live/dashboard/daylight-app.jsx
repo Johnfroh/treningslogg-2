@@ -860,7 +860,8 @@ const GROUP_LABEL = DASH_GRUPPE_LABEL;
 // alltid på hele historikken for gruppen — det er den som sier hvor lenge
 // siden et tema faktisk ble trent.
 function Innhold({ q, onEndreQ }){
-  const { actions } = useMembers();
+  const { actions, trenere } = useMembers();
+  const [rask, setRask] = useState(false);   // hurtigutfylling bak «Uten innhold»
   // Forrige svar vises med en gang (ingen «Laster …» ved fanebytte); det
   // ferske hentes uansett og erstatter det.
   const [data, setData] = useState(() => (DASH_API.sist ? DASH_API.sist('themes') : null));
@@ -911,9 +912,15 @@ function Innhold({ q, onEndreQ }){
         <KPI label="Økter" value={fmtN(okter.length)} delta={`loggede + importerte · ${gNavn}`}/>
         <KPI label="Med innhold" value={fmtN(medInnhold.length)}
           delta={medInstruktor.length ? `av ${fmtN(medInstruktor.length)} med instruktør · ${fmtPct(medInnhold.length/medInstruktor.length)}` : 'innholdstekst eller temaer'}/>
-        <KPI label="Uten innhold" value={fmtN(medInstruktor.length - medInnhold.length)} delta="bør fylles ut i kalenderen · åpen matte ikke med" status={medInstruktor.length - medInnhold.length > 0 ? 'handling' : null}/>
+        <KPI label="Uten innhold" value={fmtN(medInstruktor.length - medInnhold.length)} delta={medInstruktor.length - medInnhold.length > 0 ? 'trykk for å fylle ut · åpen matte ikke med' : 'åpen matte ikke med'} status={medInstruktor.length - medInnhold.length > 0 ? 'handling' : null}
+          onKlikk={medInstruktor.length - medInnhold.length > 0 ? () => setRask(true) : null}/>
         <KPI label="Underdekket" value={fmtN(underdekket.length)} delta={`av ${CORE_POS.length + CORE_ACT.length} kjernetemaer · ingen økter i perioden`} status={underdekket.length > 0 ? 'handling' : null}/>
       </div>
+
+      {rask && <RaskUtfylling tittel={`Uten innhold · ${r.navn}`} under={gNavn}
+        okter={medInstruktor.filter(o => !oktHarInnhold(o)).slice().sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')))}
+        trainers={trenere || []} kjenteTags={(data.tags || []).map(t => t.tag)}
+        onClose={() => { setRask(false); actions.fetchThemes().then(setData).catch(() => {}); }}/>}
 
       <div className="section-h">Temaer uke for uke<span className="meta">kjernetemaer · siste 12 uker · {gNavn} · lengst siden øverst</span></div>
       <TemaUkekart okter={iGruppe}/>

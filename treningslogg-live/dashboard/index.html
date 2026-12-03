@@ -532,6 +532,31 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 .kstripe-datoer input { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:7px 9px; font:inherit; font-size:13px; color:var(--ink); background:var(--card, #fff); }
 .kstripe-en .kstripe-felt.kstripe-egen { flex-wrap:wrap; }
 .kstripe-en .kstripe-egen .kstripe-datoer { flex:1 1 100%; margin-top:2px; }
+/* Hurtigutfylling — flere økter i ett stort vindu */
+.modal.rask { width:min(1320px, 96vw); max-height:94vh; padding:0; display:flex; flex-direction:column; overflow:hidden; }
+.rask-topp { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:18px 22px 12px; border-bottom:1px solid var(--line); }
+.rask-liste { flex:1; overflow:auto; padding:0 22px; }
+.rask-bunn { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 22px; border-top:1px solid var(--line); background:var(--card); }
+.rask-rad { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.7fr); gap:14px 22px; padding:16px 0; border-bottom:1px solid var(--line); }
+.rask-rad.ferdig { opacity:.6; }
+.rask-kol { min-width:0; display:flex; flex-direction:column; gap:10px; }
+.rask-meta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
+.rask-fld { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.rask-fld > span { font-size:11.5px; font-weight:600; color:var(--ink-soft); }
+.rask-fld input, .rask-fld select, .rask-fld textarea { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:8px 10px; font:inherit; font-size:13px; background:var(--card); color:var(--ink); width:100%; box-sizing:border-box; }
+.rask-fld textarea { resize:vertical; line-height:1.5; }
+.rask-to { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.rask-brikker { display:flex; gap:5px; flex-wrap:wrap; }
+.rask-brikke { border:1px solid var(--line-strong); border-radius:999px; padding:4px 10px; font:inherit; font-size:11.5px; font-weight:600; cursor:pointer; background:transparent; color:var(--ink); }
+.rask-fot { grid-column:1 / -1; display:flex; justify-content:flex-end; align-items:center; gap:12px; }
+.rask-status { font-size:12px; color:var(--muted); }
+.rask-status.feil { color:var(--coral-ink); }
+@media (max-width: 980px) { .rask-rad { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .modal.rask { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; border-radius:0; }
+  .rask-topp, .rask-bunn { padding-left:14px; padding-right:14px; } .rask-liste { padding:0 14px; }
+  .rask-brikke { padding:7px 11px; font-size:12px; }
+}
 .kpi-tile.klikkbar { cursor:pointer; }
 .kpi-tile.klikkbar:hover { filter:brightness(.98); }
 .kpi-tile.klikkbar:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
