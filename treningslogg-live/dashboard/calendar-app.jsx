@@ -252,6 +252,63 @@ function calGruppe(raw){
   return 'ukjent';
 }
 
+const calUtenInnhold = x => !(String(x.content||'').trim() || (x.tags&&x.tags.length));
+
+/* Lista bak «Mangler innhold» / «Mangler oppmøte»: økter i måneden som ikke er
+   ferdig ført. Trykk på en rad → skjemaet; etter lagring er man tilbake i
+   lista, og økta er borte fra den. Åpen matte står for seg — der er det
+   ingen instruktør og normalt ikke noe innhold å føre. */
+function ManglerListe({ type, rader, maaned, onVelg, onClose }){
+  React.useEffect(() => {
+    const k = e => { if(e.key==='Escape') onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const innhold = type==='innhold';
+  const hoved = innhold ? rader.filter(x=>x.group!=='åpen matte') : rader;
+  const apen = innhold ? rader.filter(x=>x.group==='åpen matte') : [];
+  const [visApen, setVisApen] = React.useState(false);
+  const rad = it => (
+    <div key={it.id} className="grav-rad klikkbar mangler-rad" role="button" tabIndex={0}
+      onClick={()=>onVelg(it)} onKeyDown={e=>{ if(e.key==='Enter') onVelg(it); }}>
+      <span className="grav-navn">
+        <strong>
+          <span className="tag" style={{marginRight:6,textTransform:'capitalize',background:CAL_GROUP_COLOR[it.group],color:'#fff'}}>{it.group}</span>
+          {it.title || <span className="dim" style={{fontWeight:400}}>uten tittel</span>}
+        </strong>
+        <span className="dim">{fmtDate(it.date)}{it.time ? ' · '+it.time : ''}{it.trainer ? ' · '+it.trainer : ' · ingen trener'}{it.attendance!=null && it.attendance!=='' ? ` · ${it.attendance} oppmøtt` : ''}</span>
+      </span>
+      <span className="grav-verdi" style={{color:'var(--accent-ink)'}}>Fyll ut →</span>
+    </div>
+  );
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal grav" onClick={e=>e.stopPropagation()}>
+        <div className="grav-topp">
+          <div>
+            <div className="grav-tittel">{innhold ? 'Mangler innhold' : 'Mangler oppmøte'} · {maaned}</div>
+            <div className="dim" style={{fontSize:12,marginTop:2}}>
+              {rader.length===0 ? 'Alt er ført.' : `${hoved.length} ${hoved.length===1?'økt':'økter'}${apen.length ? ` med instruktør · ${apen.length} åpen matte` : ''}. Trykk på en økt for å fylle ut — du kommer tilbake hit etter lagring.`}
+            </div>
+          </div>
+          <button type="button" className="btn ghost sm" aria-label="Lukk" onClick={onClose}>✕</button>
+        </div>
+        <div className="grav-liste">
+          {rader.length===0 && <div className="dim" style={{padding:'18px 4px',fontSize:13}}>Ingen økter igjen i lista. 🎉</div>}
+          {hoved.map(rad)}
+          {apen.length>0 && (
+            <>
+              <button type="button" className="lenke-knapp" style={{margin:'12px 4px 6px'}} onClick={()=>setVisApen(v=>!v)}>
+                {visApen ? 'Skjul' : 'Vis'} åpen matte ({apen.length}) — normalt uten innhold
+              </button>
+              {visApen && apen.map(rad)}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Kalender({ q, onEndreQ }){
   const gruppe = (q && q.g) || 'alle';
   // Forrige svar vises med en gang; det ferske hentes uansett.
@@ -260,6 +317,7 @@ function Kalender({ q, onEndreQ }){
   const [cursor, setCursor] = useCs(() => { const d=new Date(); return { y:d.getFullYear(), m:d.getMonth() }; });
   const [selected, setSelected] = useCs(calToday());
   const [modal, setModal] = useCs(null); // {initial} | {dateDefault} | null
+  const [mangler, setMangler] = useCs(null); // 'innhold' | 'oppmote' | null — lista bak tallkortet
 
   function load(){
     DASH_API.fetchCalendar().then(setData).catch(e=>setErr(e.message||'feil'));
@@ -304,9 +362,15 @@ function Kalender({ q, onEndreQ }){
     okter: mndLogget.length,
     oppmote: medTall.reduce((n,x)=>n+Number(x.attendance),0),
     utenTall: mndLogget.length - medTall.length,
-    utenInnhold: mndLogget.filter(x=>!(String(x.content||'').trim() || (x.tags&&x.tags.length))).length,
+    utenInnhold: mndLogget.filter(calUtenInnhold).length,
     planlagt: Object.keys(byDate).filter(d=>d.startsWith(prefiks)).reduce((n,d)=>n+byDate[d].filter(x=>x.kind==='planned').length,0),
   };
+
+  // Lista bak «Mangler innhold» / «Mangler oppmøte». Regnes på nytt etter hver
+  // lagring, så en økt forsvinner fra lista når den er fylt ut.
+  const manglerRader = !mangler ? [] : mndLogget
+    .filter(mangler==='innhold' ? calUtenInnhold : (x=>x.attendance==null || x.attendance===''))
+    .sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
 
   const selItems = (byDate[selected] || []).slice().sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));
   const onSaved = () => { setModal(null); load(); };
@@ -318,8 +382,10 @@ function Kalender({ q, onEndreQ }){
         <KPI label={`Økter · ${MND_FULL[m]}`} value={fmtN(mndSum.okter)} delta={gruppeNavnAv(gruppe)}/>
         <KPI label="Snitt oppmøte" value={medTall.length ? (mndSum.oppmote/medTall.length).toFixed(1).replace('.',',') : '—'}
           delta={`${fmtN(mndSum.oppmote)} oppmøter · ${medTall.length} økter med tall`}/>
-        <KPI label="Mangler oppmøte" value={fmtN(mndSum.utenTall)} delta="loggede økter uten tall" status={mndSum.utenTall > 0 ? 'handling' : null}/>
-        <KPI label="Mangler innhold" value={fmtN(mndSum.utenInnhold)} delta={`uten tekst eller temaer · ${mndSum.planlagt} planlagt`} status={mndSum.utenInnhold > 0 ? 'handling' : null}/>
+        <KPI label="Mangler oppmøte" value={fmtN(mndSum.utenTall)} delta={mndSum.utenTall > 0 ? 'loggede økter uten tall · trykk for liste' : 'loggede økter uten tall'} status={mndSum.utenTall > 0 ? 'handling' : null}
+          onKlikk={mndSum.utenTall > 0 ? ()=>setMangler('oppmote') : null}/>
+        <KPI label="Mangler innhold" value={fmtN(mndSum.utenInnhold)} delta={mndSum.utenInnhold > 0 ? 'uten tekst eller temaer · trykk for liste' : `uten tekst eller temaer · ${mndSum.planlagt} planlagt`} status={mndSum.utenInnhold > 0 ? 'handling' : null}
+          onKlikk={mndSum.utenInnhold > 0 ? ()=>setMangler('innhold') : null}/>
       </div>
       <div className="section-h" style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
         <span>{MND_FULL[m]} {y}</span>
@@ -381,6 +447,8 @@ function Kalender({ q, onEndreQ }){
         </Tile>
       </div>
 
+      {mangler && !modal && <ManglerListe type={mangler} rader={manglerRader} maaned={`${MND_FULL[m]} ${y}`}
+        onVelg={it=>setModal({ initial: it })} onClose={()=>setMangler(null)}/>}
       {modal && <LogSessionModal
         initial={modal.initial || null}
         dateDefault={modal.dateDefault}

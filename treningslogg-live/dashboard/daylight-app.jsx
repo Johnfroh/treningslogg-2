@@ -680,9 +680,12 @@ function HendelseTegnforklaring({ events }) {
 
 // status: 'handling' (oransje — noe bør gjøres) eller 'bra' (grønt).
 // Uten status er kortet nøytralt. Farge skal bety noe, ikke pynte.
-function KPI({ label, value, unit, delta, deltaClass, status }) {
+// onKlikk: kortet blir en knapp (f.eks. åpner lista bak tallet).
+function KPI({ label, value, unit, delta, deltaClass, status, onKlikk }) {
   return (
-    <div className={'kpi-tile' + (status ? ' ' + status : '')}>
+    <div className={'kpi-tile' + (status ? ' ' + status : '') + (onKlikk ? ' klikkbar' : '')}
+      role={onKlikk ? 'button' : undefined} tabIndex={onKlikk ? 0 : undefined}
+      onClick={onKlikk || undefined} onKeyDown={onKlikk ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onKlikk(); } } : undefined}>
       <div className="label">{label}</div>
       <div className="value">{value}{unit && <span className="unit">{unit}</span>}</div>
       {delta && <div className={'delta '+(deltaClass||'')}>{delta}</div>}
