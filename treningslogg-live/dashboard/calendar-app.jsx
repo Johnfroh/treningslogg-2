@@ -20,6 +20,18 @@ const calSlug = s => String(s||'').toLowerCase().normalize('NFD').replace(/[\u03
 const calYmd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const calToday = () => calYmd(new Date());
 
+/* Sparringtid pr. økt: tomt = ikke registrert, 0 = ingen sparring.
+   Samme felt og minuttvalg som trener-appen (app/shared.js). */
+const CAL_SPARRING = [
+  { key:'posSparMin', label:'Posisjonssparring', kort:'pos.sparring' },
+  { key:'friSparMin', label:'Fri sparring', kort:'fri sparring' },
+];
+const CAL_SPARRING_MIN = [0, 5, 10, 15, 20, 30, 45];
+const calSparringTekst = o => CAL_SPARRING
+  .filter(f => o && o[f.key] != null && o[f.key] !== '')
+  .map(f => (Number(o[f.key]) === 0 ? 'ingen ' + f.kort : o[f.key] + ' min ' + f.kort))
+  .join(' · ');
+
 /* ---------- Logg/rediger-modal ---------- */
 function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose, onSaved }){
   const ex = initial || null;                     // { id, kind:'logged'|'planned', ...felt }
@@ -31,6 +43,7 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
   const [title, setTitle] = useCs(ex ? (ex.title || '') : '');
   const [content, setContent] = useCs(ex ? (ex.content || '') : '');
   const [tags, setTags] = useCs(ex && ex.tags ? ex.tags.slice() : []);
+  const [sparring, setSparring] = useCs({ posSparMin: ex && ex.posSparMin != null ? ex.posSparMin : null, friSparMin: ex && ex.friSparMin != null ? ex.friSparMin : null });
   const [custom, setCustom] = useCs('');
   const [busy, setBusy] = useCs(false);
   const [err, setErr] = useCs('');
@@ -51,7 +64,7 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
         if(ex && ex.kind==='planned') await DASH_API.updatePlanned(ex.id, payload);
         else await DASH_API.createPlanned(payload);
       } else {
-        const payload = { date, time, group, trainer, title: title.trim(), content, tags, attendance: ex && ex.attendance!=null ? ex.attendance : null };
+        const payload = { date, time, group, trainer, title: title.trim(), content, tags, attendance: ex && ex.attendance!=null ? ex.attendance : null, ...sparring };
         if(ex && ex.kind==='logged') await DASH_API.updateSession(ex.id, payload);
         else await DASH_API.createSession(payload);
       }
@@ -119,6 +132,23 @@ function LogSessionModal({ initial, dateDefault, defaultType, trainers, onClose,
               <label className="fld"><span>Innhold <em className="opt">(valgfritt)</em></span>
                 <textarea rows={3} placeholder="hva ble trent — teknikker, drillinger, sparring …" value={content} onChange={e=>setContent(e.target.value)} style={{resize:'vertical'}}/>
               </label>
+              {CAL_SPARRING.map(f=>(
+                <div className="fld" key={f.key}>
+                  <span>{f.label} <em className="opt">(minutter, valgfritt)</em></span>
+                  <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+                    {CAL_SPARRING_MIN.map(m=>{
+                      const valgt = sparring[f.key]===m;
+                      return (
+                        <button key={m} type="button" className="btn sm" aria-pressed={valgt}
+                          onClick={()=>setSparring(s=>({...s,[f.key]: valgt ? null : m}))}
+                          style={{minWidth:44, background: valgt?'var(--ink)':'transparent', color: valgt?'#fff':'var(--ink)', borderColor: valgt?'var(--ink)':undefined}}>
+                          {m===0 ? 'ingen' : m}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
               {CAL_TAGCATS.map(cat=>(
                 <div className="fld" key={cat.kind}>
                   <span>{cat.label}</span>
@@ -301,6 +331,7 @@ function Kalender({ q, onEndreQ }){
               </div>
               {it.content && <div className="dim" style={{fontSize:12,marginTop:4,lineHeight:1.5}}>{it.content}</div>}
               {it.tags && it.tags.length>0 && <div style={{display:'flex',gap:4,flexWrap:'wrap',marginTop:6}}>{it.tags.map(t=><span key={t} className="tag" style={{fontSize:11}}>{t}</span>)}</div>}
+              {it.kind==='logged' && calSparringTekst(it) && <div className="dim" style={{fontSize:11,marginTop:4}}>{calSparringTekst(it)}</div>}
               {it.kind==='logged' && it.attendance!=null && <div className="dim" style={{fontSize:11,marginTop:4}}>{it.attendance} oppmøtt</div>}
             </div>
           ))}
@@ -318,4 +349,4 @@ function Kalender({ q, onEndreQ }){
   );
 }
 
-Object.assign(window, { Kalender, LogSessionModal });
+Object.assign(window, { Kalender, LogSessionModal, calSparringTekst });

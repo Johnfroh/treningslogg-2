@@ -44,7 +44,7 @@ const projectGlobals = {
   PERIOD_OPTIONS: 'readonly',
   // shared.js — util
   pad: 'readonly', ymdM: 'readonly', parseYmdM: 'readonly',
-  sameMonth: 'readonly', slugifyTag: 'readonly', countTagUse: 'readonly',
+  sameMonth: 'readonly', slugifyTag: 'readonly', countTagUse: 'readonly', SparringTid: 'readonly',
   expandRecurring: 'readonly', isoWeek: 'readonly', refreshNowClock: 'readonly',
   NOW: 'readonly', TODAY_M: 'readonly',
   NORWAY_MONTHS: 'readonly', NORWAY_DAYS_SHORT: 'readonly',
@@ -176,7 +176,7 @@ module.exports = [
         // register-app.jsx
         Register: 'readonly',
         // calendar-app.jsx
-        Kalender: 'readonly', LogSessionModal: 'readonly',
+        Kalender: 'readonly', LogSessionModal: 'readonly', calSparringTekst: 'readonly',
         // today-app.jsx
         Today: 'readonly', tdSkjulteIder: 'readonly', TD_BORTE_UKER: 'readonly',
         // settings-panels.jsx
@@ -190,7 +190,7 @@ module.exports = [
         SemesterOverlay: 'readonly', Kontrollstripe: 'readonly', TrendKort: 'readonly',
         periodeTilIdag: 'readonly', PERIODER: 'readonly',
         // innhold-grafer.jsx
-        TemaUkekart: 'readonly', Ordsky: 'readonly', LoggingPerGruppe: 'readonly',
+        TemaUkekart: 'readonly', Ordsky: 'readonly', LoggingPerGruppe: 'readonly', SparringPerGruppe: 'readonly',
         IG_POS: 'readonly', IG_ACT: 'readonly', IG_NIVA: 'readonly', igEtikett: 'readonly', igOrd: 'readonly',
         // data-tab.jsx
         DataFane: 'readonly',

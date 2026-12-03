@@ -527,6 +527,7 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 
 /* register table */
 .reg-velgalle span { display: none; }
+@media (max-width: 760px) { .spar-rad { grid-template-columns: 1fr auto !important; } .spar-rad > div { grid-column: 1 / -1; order: 3; } }
 @media (max-width: 760px) { .reg-velgalle span { display: inline; font-size: 12px; font-weight: 600; color: var(--ink-soft); } }
 .reg-table th { padding:11px 12px; }
 .reg-table th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }

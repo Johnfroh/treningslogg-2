@@ -918,6 +918,9 @@ function Innhold({ q, onEndreQ }){
       <div className="section-h">Kommentarer og egne tags<span className="meta">{r.navn} · {gNavn}</span></div>
       <Ordsky okter={okter} onVelg={velgOrd}/>
 
+      <div className="section-h">Sparringtid<span className="meta">{r.navn} · alle grupper</span></div>
+      <SparringPerGruppe okter={alleIPerioden}/>
+
       <div className="section-h">Logging pr. gruppe<span className="meta">{r.navn} · alle grupper</span></div>
       <LoggingPerGruppe okter={alleIPerioden} harInnhold={oktHarInnhold}/>
 
@@ -938,7 +941,8 @@ const oktHarInnhold = o => !!(String(o.content || '').trim() || (o.tags && o.tag
 function OktRad({ o }){
   const [apen, setApen] = useState(false);
   const farge = DASH_GRUPPE_FARGE[o.group] || DASH_GRUPPE_FARGE.ukjent;
-  const harDetaljer = !!(o.content || (o.tags && o.tags.length));
+  const spar = calSparringTekst(o);
+  const harDetaljer = !!(o.content || (o.tags && o.tags.length) || spar);
   return (
     <div onClick={() => harDetaljer && setApen(a => !a)}
       style={{padding:'10px 0', borderTop:'1px solid var(--border)', cursor: harDetaljer ? 'pointer' : 'default'}}>
@@ -954,6 +958,7 @@ function OktRad({ o }){
       </div>
       {o.group === 'ukjent' && o.rawGroup && <div className="dim" style={{fontSize:11, marginTop:3}}>Registrert gruppe: «{o.rawGroup}»</div>}
       {apen && o.content && <div className="dim" style={{fontSize:12, marginTop:6, lineHeight:1.5, whiteSpace:'pre-wrap'}}>{o.content}</div>}
+      {apen && spar && <div className="dim" style={{fontSize:12, marginTop:6}}>{spar}</div>}
       {apen && o.tags && o.tags.length > 0 && (
         <div style={{display:'flex', gap:4, flexWrap:'wrap', marginTop:6}}>{o.tags.map(t => <span key={t} className="tag" style={{fontSize:11}}>{t}</span>)}</div>
       )}

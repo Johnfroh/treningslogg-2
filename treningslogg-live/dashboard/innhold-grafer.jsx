@@ -260,4 +260,71 @@ function LoggingPerGruppe({ okter, harInnhold }) {
   );
 }
 
-Object.assign(window, { TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
+// Sparringtid pr. gruppe: snitt minutter pr. økt, delt på posisjonssparring
+// og fri sparring. Bare økter der treneren har ført sparringtid teller —
+// «ikke ført» er noe annet enn «ingen sparring».
+const IG_SPAR = [
+  { key: 'posSparMin', navn: 'Posisjonssparring', farge: 'var(--accent)' },
+  { key: 'friSparMin', navn: 'Fri sparring', farge: 'var(--blue)' },
+];
+function SparringPerGruppe({ okter }) {
+  const fort = o => IG_SPAR.some(f => o[f.key] != null);
+  const per = {};
+  let instr = 0, medTid = 0;
+  (okter || []).forEach(o => {
+    if (o.group === 'åpen matte') return;
+    instr++;
+    if (!fort(o)) return;
+    medTid++;
+    const e = per[o.group] || (per[o.group] = { n: 0, posSparMin: 0, friSparMin: 0 });
+    e.n++;
+    IG_SPAR.forEach(f => { e[f.key] += Number(o[f.key]) || 0; });
+  });
+  const rader = DASH_GRUPPER.filter(g => per[g]).map(g => {
+    const e = per[g];
+    return { g, n: e.n, pos: e.posSparMin / e.n, fri: e.friSparMin / e.n, sum: (e.posSparMin + e.friSparMin) / e.n };
+  }).sort((a, b) => b.sum - a.sum);
+  const maks = Math.max(1, ...rader.map(r => r.sum));
+  const min = v => Math.round(v);
+  return (
+    <Tile>
+      {rader.length === 0 ? (
+        <div className="dim" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+          Ingen økter har sparringtid i perioden. Velg minutter for posisjonssparring og fri sparring når du logger økta
+          — i trener-appen eller i kalenderen her.
+        </div>
+      ) : (
+        <>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 11.5, marginBottom: 8 }}>
+            {IG_SPAR.map(f => (
+              <span key={f.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 3, background: f.farge }} />{f.navn}
+              </span>
+            ))}
+            <span className="dim">snitt minutter pr. økt</span>
+          </div>
+          {rader.map(r => (
+            <div key={r.g} className="spar-rad" style={{ display: 'grid', gridTemplateColumns: '120px 1fr 150px', gap: 10, alignItems: 'center', margin: '7px 0', fontSize: 12.5 }}>
+              <span>{DASH_GRUPPE_LABEL[r.g] || r.g}</span>
+              <div style={{ height: 14, borderRadius: 7, background: 'var(--bar-bg)', overflow: 'hidden', display: 'flex', gap: r.pos > 0 && r.fri > 0 ? 2 : 0 }}>
+                <div title={`Posisjonssparring: ${min(r.pos)} min`} style={{ width: (r.pos / maks * 100) + '%', background: IG_SPAR[0].farge }} />
+                <div title={`Fri sparring: ${min(r.fri)} min`} style={{ width: (r.fri / maks * 100) + '%', background: IG_SPAR[1].farge }} />
+              </div>
+              <span style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <strong>{min(r.pos)} + {min(r.fri)} min</strong>
+                <span className="dim"> · {r.n} {r.n === 1 ? 'økt' : 'økter'}</span>
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+      {instr > 0 && (
+        <div className="dim" style={{ fontSize: 11.5, marginTop: 8 }}>
+          Sparringtid er ført på {medTid} av {instr} økter med instruktør. Tallene er «posisjon + fri». Åpen matte er holdt utenfor.
+        </div>
+      )}
+    </Tile>
+  );
+}
+
+Object.assign(window, { SparringPerGruppe, TemaUkekart, Ordsky, LoggingPerGruppe, IG_POS, IG_ACT, IG_NIVA, igEtikett, igOrd });
