@@ -922,8 +922,8 @@ function Innhold({ q, onEndreQ }){
         trainers={trenere || []} kjenteTags={(data.tags || []).map(t => t.tag)}
         onClose={() => { setRask(false); actions.fetchThemes().then(setData).catch(() => {}); }}/>}
 
-      <div className="section-h">Temaer uke for uke<span className="meta">kjernetemaer · siste 12 uker · {gNavn} · lengst siden øverst</span></div>
-      <TemaUkekart okter={iGruppe}/>
+      <div className="section-h">{IG_KART_TITTEL[igKartModus(p, r)]}<span className="meta">hovedemner · {r.navn} · {gNavn}</span></div>
+      <TemaUkekart okter={iGruppe} r={r} p={p}/>
 
       <div className="section-h">Kommentarer og egne tags<span className="meta">{r.navn} · {gNavn}</span></div>
       <Ordsky okter={okter} onVelg={velgOrd}/>
