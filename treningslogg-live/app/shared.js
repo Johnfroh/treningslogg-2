@@ -309,3 +309,45 @@ const computeMemberStats = (attendance, sessionsById) => {
     };
   }).sort((a,b) => b.total - a.total);
 };
+
+
+// ─── Sparringtid ───────────────────────────────────────────────────
+// Minutter posisjonssparring og fri sparring på en økt. Ett trykk velger,
+// samme trykk igjen nullstiller. Tomt = ikke registrert, 0 = ingen sparring.
+const SPARRING_MIN = [0, 5, 10, 15, 20, 30, 45];
+const SPARRING_FELT = [
+  { key: 'posSparMin', label: 'posisjonssparring', kort: 'pos.sparring' },
+  { key: 'friSparMin', label: 'fri sparring', kort: 'fri sparring' },
+];
+// «15 min pos.sparring · 20 min fri sparring» — tom streng når ingenting er satt.
+const sparringTekst = (o) => SPARRING_FELT
+  .filter(f => o && o[f.key] != null && o[f.key] !== '')
+  .map(f => (Number(o[f.key]) === 0 ? 'ingen ' + f.kort : o[f.key] + ' min ' + f.kort))
+  .join(' · ');
+
+function SparringTid({ T, verdier, onEndre }) {
+  const h = React.createElement;
+  const t = T || M;
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+    SPARRING_FELT.map(f => h('div', { key: f.key },
+      h('div', { style: { fontSize: 12, color: t.mid, marginBottom: 6 } }, f.label),
+      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+        SPARRING_MIN.map(m => {
+          const valgt = verdier[f.key] === m;
+          return h('button', {
+            key: m, type: 'button',
+            'aria-pressed': valgt,
+            onClick: () => onEndre(f.key, valgt ? null : m),
+            style: {
+              minWidth: 44, minHeight: 40, padding: '0 10px',
+              background: valgt ? t.ink : t.card, color: valgt ? '#fff' : t.ink,
+              border: '1px solid ' + (valgt ? t.ink : t.rule), borderRadius: t.radiusSm || 0,
+              fontFamily: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            },
+          }, m === 0 ? 'ingen' : m + ' min');
+        })
+      )
+    ))
+  );
+}
+if (typeof window !== 'undefined') Object.assign(window, { SparringTid, sparringTekst, SPARRING_FELT, SPARRING_MIN });

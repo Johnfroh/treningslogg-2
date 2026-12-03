@@ -58,7 +58,7 @@ const ACCENT_OPTIONS = {
 
 // ─── CSV export ────────────────────────────────────────────────────
 function sessionsToCsv(sessions) {
-  const cols = ['date','time','group','trainer','title','tags','content','attendance'];
+  const cols = ['date','time','group','trainer','title','tags','content','attendance','posSparMin','friSparMin'];
   const esc = (v) => {
     if (v == null) return '';
     const s = String(v);
@@ -1788,6 +1788,7 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
   const [trainer, setTrainer] = React.useState(defaultTrainer);
   const [title, setTitle] = React.useState(init.title || '');
   const [content, setContent] = React.useState(init.content || '');
+  const [sparring, setSparring] = React.useState({ posSparMin: init.posSparMin ?? null, friSparMin: init.friSparMin ?? null });
   const [tags, setTags] = React.useState(init.tags || []);
   const [newTagInput, setNewTagInput] = React.useState('');
 
@@ -1861,7 +1862,7 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
 
   const buildPayload = () => isPlanned
     ? { date, time, group, trainer, title }
-    : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null };
+    : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null, ...sparring };
   const submit = () => {
     if (isPlanned && recurring && recurringPreview.length > 0) {
       const base = buildPayload();
@@ -2203,6 +2204,12 @@ function LogModal({ T, mode, initial, trainers, sessions, onSave, onClose, onDel
                 </div>
               </div>
             </div>
+          </Field>
+          )}
+
+          {!isPlanned && (
+          <Field T={T} label="sparring (valgfritt)">
+            <SparringTid T={T} verdier={sparring} onEndre={(k, v) => setSparring(s => ({ ...s, [k]: v }))} />
           </Field>
           )}
 

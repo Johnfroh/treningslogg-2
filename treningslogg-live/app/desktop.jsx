@@ -1361,6 +1361,7 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
   const [trainer, setTrainer] = React.useState(defaultTrainer);
   const [title, setTitle] = React.useState(init.title || '');
   const [content, setContent] = React.useState(init.content || '');
+  const [sparring, setSparring] = React.useState({ posSparMin: init.posSparMin ?? null, friSparMin: init.friSparMin ?? null });
   const [tags, setTags] = React.useState(init.tags || []);
   const [newTagInput, setNewTagInput] = React.useState('');
 
@@ -1429,7 +1430,7 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
 
   const buildPayload = () => isPlanned
     ? { date, time, group, trainer, title }
-    : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null };
+    : { date, time, group, trainer, title, content, tags, attendance: init.attendance ?? null, ...sparring };
 
   const submit = () => {
     if (isPlanned && recurring && recurringPreview.length > 0) {
@@ -1657,6 +1658,12 @@ function DesktopLogModal({ mode, initial, trainers, sessions, onSave, onDelete, 
                   }}>+</button>
                 </div>
               </div>
+            </DField>
+          )}
+
+          {!isPlanned && (
+            <DField label="sparring (valgfritt)">
+              <SparringTid T={M} verdier={sparring} onEndre={(k, v) => setSparring(s => ({ ...s, [k]: v }))} />
             </DField>
           )}
 

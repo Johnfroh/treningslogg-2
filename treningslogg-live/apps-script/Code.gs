@@ -90,7 +90,9 @@ const SHEET_NAMES = {
   dashAttHistorikk: 'dash_att_historikk',
 };
 
-const SESSION_COLS = ['id','date','time','group','trainer','title','content','tags','attendance','createdAt','updatedAt'];
+// posSparMin / friSparMin = minutter posisjonssparring og fri sparring.
+// Nye kolonner legges ALLTID til sist — arket leses etter posisjon, ikke navn.
+const SESSION_COLS = ['id','date','time','group','trainer','title','content','tags','attendance','createdAt','updatedAt','posSparMin','friSparMin'];
 const PLANNED_COLS = ['id','date','time','group','trainer','title'];
 // trainers: felles trenerliste. 'active' = vises når økter logges (kalender,
 // trener-appen). 'graderer' = kan stå som «gradert av» i dashboardet. Kolonnen
@@ -298,14 +300,18 @@ function readSheet(name, cols, parser) {
   const sh = sheet(name);
   const lastRow = sh.getLastRow();
   if (lastRow < 2) return [];
-  const range = sh.getRange(2, 1, lastRow - 1, cols.length).getValues();
+  // Arket kan ha færre kolonner enn koden kjenner (nye felt lagt til sist):
+  // les bare det som finnes — manglende felt blir tomme.
+  const bredde = Math.min(cols.length, sh.getMaxColumns());
+  const range = sh.getRange(2, 1, lastRow - 1, bredde).getValues();
   return range
     .map(row => parser(rowToObj(row, cols)))
     .filter(x => (x && x.id !== '' && x.id != null) || (x && x.name && !x.id));
 }
 
 function parseSessionRow(o) {
-  if (!o.id) return null;
+  // «id» = en overskriftsrad som har havnet midt i arket (f.eks. etter sortering).
+  if (!o.id || String(o.id).trim().toLowerCase() === 'id') return null;
   return {
     id: String(o.id),
     date: ymd(o.date),
@@ -318,7 +324,16 @@ function parseSessionRow(o) {
     attendance: o.attendance === '' || o.attendance == null ? null : Number(o.attendance),
     createdAt: safeIso(o.createdAt),
     updatedAt: safeIso(o.updatedAt),
+    posSparMin: sparMin_(o.posSparMin),
+    friSparMin: sparMin_(o.friSparMin),
   };
+}
+
+// Minutter sparring: tomt = ikke registrert (null), 0 = «ingen sparring».
+function sparMin_(v) {
+  if (v === '' || v == null) return null;
+  const n = Math.round(Number(v));
+  return isFinite(n) && n >= 0 && n <= 600 ? n : null;
 }
 
 function parsePlannedRow(o) {
@@ -379,6 +394,8 @@ function createSession(payload) {
     attendance: payload.attendance == null ? '' : payload.attendance,
     createdAt: now,
     updatedAt: now,
+    posSparMin: sparMin_(payload.posSparMin),
+    friSparMin: sparMin_(payload.friSparMin),
   };
   appendRow(SHEET_NAMES.sessions, SESSION_COLS, row);
   return parseSessionRow(row);
@@ -389,12 +406,13 @@ function updateSession(id, payload) {
   const sh = sheet(SHEET_NAMES.sessions);
   const idx = findRowIndex(sh, id);
   if (idx === -1) throw new Error('session not found: ' + id);
-  const current = rowToObj(sh.getRange(idx, 1, 1, SESSION_COLS.length).getValues()[0], SESSION_COLS);
+  const current = rowToObj(sh.getRange(idx, 1, 1, Math.min(SESSION_COLS.length, sh.getMaxColumns())).getValues()[0], SESSION_COLS);
   const merged = Object.assign({}, current, payload, {
     id,
     tags: payload.tags != null ? serializeTags(payload.tags) : current.tags,
     updatedAt: new Date().toISOString(),
   });
+  ['posSparMin', 'friSparMin'].forEach(k => { merged[k] = sparMin_(merged[k]); });
   writeRow(sh, idx, SESSION_COLS, merged);
   return parseSessionRow(merged);
 }
@@ -1403,6 +1421,39 @@ function dashCleanupApply(deleteIds, clearIds) {
   return { sessions: gone, checkins: removed };
 }
 
+// Kjøres manuelt én gang fra editoren: rydder overskriftsraden i «sessions».
+// 1) Ligger overskriftsraden et annet sted enn rad 1 (f.eks. etter sortering
+//    av arket), flyttes den øverst. 2) Mangler den helt, settes en ny inn.
+// 3) Overskriftene skrives på nytt, inkl. de to nye sparring-kolonnene.
+// Ingen økter endres eller slettes.
+function _setupSparringKolonner() {
+  const sh = sheet(SHEET_NAMES.sessions);
+  const lastRow = sh.getLastRow();
+  const erOverskrift = v => String(v || '').trim().toLowerCase() === 'id';
+  let hva = 'overskriftsraden lå riktig';
+  if (lastRow < 1 || !erOverskrift(sh.getRange(1, 1).getValue())) {
+    let funnet = -1;
+    if (lastRow >= 1) {
+      const ids = sh.getRange(1, 1, lastRow, 1).getValues();
+      for (let i = 0; i < ids.length; i++) { if (erOverskrift(ids[i][0])) { funnet = i + 1; break; } }
+    }
+    if (funnet > 1) {
+      sh.moveRows(sh.getRange(funnet + ':' + funnet), 1);
+      hva = 'overskriftsraden ble flyttet fra rad ' + funnet + ' til rad 1';
+    } else {
+      sh.insertRowBefore(1);
+      hva = 'ny overskriftsrad satt inn øverst';
+    }
+  }
+  if (sh.getMaxColumns() < SESSION_COLS.length) {
+    sh.insertColumnsAfter(sh.getMaxColumns(), SESSION_COLS.length - sh.getMaxColumns());
+  }
+  sh.getRange(1, 1, 1, SESSION_COLS.length).setValues([SESSION_COLS]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  Logger.log('sessions: ' + hva + '. Kolonner: ' + SESSION_COLS.join(', '));
+  return hva;
+}
+
 // Kalenderdata for dashboardet: loggede + planlagte økter + trenere.
 // Skriving går via de eksisterende create/update/deleteSession|Planned.
 function dashCalendar() {
@@ -1463,6 +1514,7 @@ function dashThemes() {
       id: s.id, date: s.date, time: s.time, group: g, rawGroup: s.group,
       trainer: s.trainer, title: s.title, content: s.content, tags: s.tags || [],
       attendance: s.attendance,
+      posSparMin: s.posSparMin, friSparMin: s.friSparMin,
     });
     const gg = groups[g] || (groups[g] = { group: g, sessions: 0, recent: 0, checkins: 0 });
     gg.sessions++;
@@ -2874,6 +2926,7 @@ function appendRow(name, cols, obj) {
 
 function writeRow(sh, idx, cols, obj) {
   const row = cols.map(c => objField(obj, c));
+  if (sh.getMaxColumns() < cols.length) sh.insertColumnsAfter(sh.getMaxColumns(), cols.length - sh.getMaxColumns());
   sh.getRange(idx, 1, 1, cols.length).setValues([row]);
 }
 
