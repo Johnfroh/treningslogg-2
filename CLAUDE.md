@@ -78,6 +78,9 @@ Send gjerne fila med SendUserFile samtidig.
   står i `app/data.js`, `apps-script/Code.gs` (DASH_KJERNETAGS),
   `dashboard/calendar-app.jsx` (CAL_TAGCATS), `daylight-app.jsx` (CORE_POS/ACT)
   og `innhold-grafer.jsx` (IG_POS/ACT) — hold dem i synk.
+- Teknikk-tags (kimura, lassoguard …) hører IKKE fast til et hovedemne. Koblingen
+  leses av dataene: hva som står sammen på samme økt (`TemaKoblinger` i
+  `innhold-grafer.jsx`, `teknikker[].med` i `dashMemberInnhold`).
 - Skrivemåter som betyr det samme slås sammen av `DASH_TAG_SAMME` i Code.gs
   (fasit: rydder ved lesing og lagring). Speilet i `app/shared.js` (TAG_SAMME)
   og `calendar-app.jsx` (CAL_TAG_SAMME) for forslag mens man skriver.

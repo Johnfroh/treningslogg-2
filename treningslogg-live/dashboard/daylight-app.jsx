@@ -918,8 +918,8 @@ function Innhold({ q, onEndreQ }){
       <div className="section-h">Kommentarer og egne tags<span className="meta">{r.navn} · {gNavn}</span></div>
       <Ordsky okter={okter} onVelg={velgOrd}/>
 
-      <div className="section-h">Teknikker under hovedemnene<span className="meta">{r.navn} · {gNavn}</span></div>
-      <TeknikkerPerEmne okter={okter} forelder={data.forelder}/>
+      <div className="section-h">Hva trenes sammen<span className="meta">hovedemner og teknikker på samme økt · {r.navn} · {gNavn}</span></div>
+      <TemaKoblinger okter={okter}/>
 
       <div className="section-h">Sparringtid<span className="meta">{r.navn} · alle grupper</span></div>
       <SparringPerGruppe okter={alleIPerioden}/>
