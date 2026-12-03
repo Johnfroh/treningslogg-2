@@ -349,15 +349,14 @@ function MembersProvider({ children }) {
     },
     snapshotNow() { return krevApi('snapshotNow').then(() => DASH_API.snapshotNow()); },
     fetchSnapshots() { return krevApi('fetchSnapshots').then(() => DASH_API.fetchSnapshots()); },
-    // Legg til / endre én trener. Standardnavnene som ennå ikke står i arket
-    // (INSTRUKTORER) lagres samtidig med sin nåværende virkning — ellers ville
-    // de forsvunnet fra kalenderen og graderingen idet lista fikk sin første rad.
-    lagreTrener(endret) {
-      const { std } = trenerOversikt(trenere);
-      const samme = t => String(t.name).trim().toLowerCase() === String(endret.name).trim().toLowerCase();
-      const liste = [endret].concat(std.filter(t => !samme(t)))
-        .map(t => ({ id: t.id || '', name: t.name, active: t.active !== false, graderer: t.graderer === true }));
-      return krevApi('saveTrainers').then(() => DASH_API.saveTrainers(liste))
+    // Legg til / endre én trener (avkrysninger og kobling til medlem).
+    lagreTrener(t) {
+      const rad = { id: t.id || '', name: t.name, active: t.active !== false, graderer: t.graderer === true, memberId: t.memberId || '' };
+      return krevApi('saveTrainers').then(() => DASH_API.saveTrainers([rad]))
+        .then(l => { setTrenere(l); return l; });
+    },
+    slettTrener(t) {
+      return krevApi('deleteTrainer').then(() => DASH_API.deleteTrainer(t))
         .then(l => { setTrenere(l); return l; });
     },
     addEvent(ev) {

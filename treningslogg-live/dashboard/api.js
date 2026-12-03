@@ -328,8 +328,9 @@ window.DASH_API = (function () {
     saveSettings(values, av) { return post({ action: 'dashSettingsSet', values, av: av || '' }); },
     snapshotNow() { return post({ action: 'dashSnapshotNow' }); },
     addEvent(event) { return post({ action: 'dashEventAdd', event }); },
-    // trenere: [{ id?, name, active, graderer }] — legges til eller oppdateres.
+    // trenere: [{ id?, name, active, graderer, memberId? }] — legges til eller oppdateres.
     saveTrainers(trenere) { return post({ action: 'dashTrainerSave', trenere }); },
+    deleteTrainer(trener) { return post({ action: 'dashTrainerDelete', trener: { id: trener.id || '', name: trener.name } }); },
     deleteEvent(id) { return post({ action: 'dashEventDelete', id }); },
     addFollowup(row) { return post({ action: 'dashFollowupAdd', row }); },
     // Spond-eksporten av tidligere medlemmer, slått sammen til én pr. person.

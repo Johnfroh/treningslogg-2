@@ -253,8 +253,9 @@ function HendelsePanel({ isStyre }) {
    som kan stå som «Gradert av». Ingen sletting: den som slutter, slås av, og
    navnet står fortsatt på gamle økter og graderinger. Styret endrer. */
 function TrenerPanel({ isStyre }) {
-  const { trenere, actions } = useMembers();
+  const { trenere, members, actions } = useMembers();
   const [navn, setNavn] = useSt('');
+  const [kobling, setKobling] = useSt('');
   const [logger, setLogger] = useSt(true);
   const [graderer, setGraderer] = useSt(true);
   const [busy, setBusy] = useSt(false);
@@ -262,10 +263,15 @@ function TrenerPanel({ isStyre }) {
 
   if (!Array.isArray(trenere)) return (
     <div className="dim" style={{ fontSize: 12, lineHeight: 1.6 }}>
-      Trenerlista krever oppdatert Code.gs i Apps Script (ny versjon). Til da brukes standardlista i graderingen.
+      Trenerlista krever oppdatert Code.gs i Apps Script (ny versjon).
     </div>
   );
   const { alle } = trenerOversikt(trenere);
+  // Barn er maskert (bare fornavn), så de kan ikke velges som trener.
+  const voksne = (members || []).filter(m => !m.minor)
+    .sort((a, b) => String(a.navn).localeCompare(String(b.navn), 'nb'));
+  const medlem = id => (members || []).find(m => String(m.id) === String(id));
+  const opptatt = id => alle.some(t => t.memberId && String(t.memberId) === String(id));
 
   function lagre(t, felt, verdi) {
     setBusy(true); setMsg('');
@@ -273,54 +279,78 @@ function TrenerPanel({ isStyre }) {
       .catch(e => setMsg('Kunne ikke lagre: ' + e.message))
       .then(() => setBusy(false));
   }
+  function slett(t) {
+    if (!window.confirm(`Slette ${t.name} fra trenerlista?\n\nNavnet blir stående i økter og graderinger som allerede er ført.`)) return;
+    setBusy(true); setMsg('');
+    actions.slettTrener(t)
+      .then(() => setMsg(`${t.name} er slettet fra lista.`))
+      .catch(e => setMsg(/unknown action/i.test(e.message)
+        ? 'Sletting krever oppdatert Code.gs i Apps Script (ny versjon).' : 'Kunne ikke slette: ' + e.message))
+      .then(() => setBusy(false));
+  }
+  // Velges et medlem før navnet er skrevet, fylles navnet inn fra registeret.
+  function velgNy(id) {
+    setKobling(id);
+    const m = medlem(id);
+    if (m && !navn.trim()) setNavn(m.navn);
+  }
   function leggTil() {
     const n = navn.trim();
-    if (!n) { setMsg('Skriv inn et navn.'); return; }
+    if (!n) { setMsg('Skriv inn et navn eller velg et medlem.'); return; }
     if (alle.some(t => t.name.trim().toLowerCase() === n.toLowerCase())) { setMsg(`${n} står allerede i lista.`); return; }
     setBusy(true); setMsg('');
-    actions.lagreTrener({ name: n, active: logger, graderer })
-      .then(() => { setNavn(''); setLogger(true); setGraderer(true); setMsg(`${n} er lagt til.`); })
+    actions.lagreTrener({ name: n, active: logger, graderer, memberId: kobling })
+      .then(() => { setNavn(''); setKobling(''); setLogger(true); setGraderer(true); setMsg(`${n} er lagt til.`); })
       .catch(e => setMsg('Kunne ikke lagre: ' + e.message))
       .then(() => setBusy(false));
   }
-  const boks = (t, felt) => (
-    <input type="checkbox" checked={!!t[felt]} disabled={!isStyre || busy}
-      onChange={e => lagre(t, felt, e.target.checked)} aria-label={(felt === 'active' ? 'Logger økter: ' : 'Graderer: ') + t.name} />
+  const boks = (t, felt, tekst) => (
+    <label className="tr-boks">
+      <input type="checkbox" checked={!!t[felt]} disabled={!isStyre || busy}
+        onChange={e => lagre(t, felt, e.target.checked)} aria-label={tekst + ': ' + t.name} /> {tekst}
+    </label>
+  );
+  const valg = (valgt) => (
+    <>
+      <option value="">Ikke koblet til medlem</option>
+      {valgt && !medlem(valgt) && <option value={valgt}>Medlemmet finnes ikke lenger</option>}
+      {voksne.map(m => <option key={m.id} value={m.id} disabled={String(m.id) !== String(valgt) && opptatt(m.id)}>{m.navn}</option>)}
+    </>
   );
 
   return (
     <>
       <div className="dim" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
         <strong>Logger økter</strong>: kan velges når økter føres i kalenderen og trener-appen.
-        <strong> Graderer</strong>: kan velges som «Gradert av». En gjesteinstruktør kan også
-        skrives inn direkte i graderingen under «Annen …».
+        <strong> Graderer</strong>: kan velges som «Gradert av». <strong>Medlem</strong>: hvem i registeret
+        treneren er. En gjesteinstruktør kan også skrives inn direkte i graderingen under «Annen …».
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 80px', gap: '0 10px', alignItems: 'center', fontSize: 12.5 }}>
-        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em' }}>Navn</span>
-        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em', textAlign: 'center' }}>Logger økter</span>
-        <span className="dim" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.1em', textAlign: 'center' }}>Graderer</span>
+      {!alle.length && <div className="dim" style={{ fontSize: 12.5, padding: '10px 0' }}>Ingen trenere er lagt inn ennå.</div>}
+      <div className="tr-liste">
         {alle.map(t => (
-          <React.Fragment key={t.name}>
-            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', opacity: (t.active || t.graderer) ? 1 : 0.5 }}>{t.name}</span>
-            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', textAlign: 'center' }}>{boks(t, 'active')}</span>
-            <span style={{ padding: '7px 0', borderTop: '1px solid var(--line)', textAlign: 'center' }}>{boks(t, 'graderer')}</span>
-          </React.Fragment>
+          <div className="tr-rad" key={t.id || t.name} style={{ opacity: (t.active || t.graderer) ? 1 : 0.6 }}>
+            <span className="tr-navn">{t.name}</span>
+            <select className="tr-medlem" value={t.memberId || ''} disabled={!isStyre || busy}
+              aria-label={'Medlem: ' + t.name} onChange={e => lagre(t, 'memberId', e.target.value)}>
+              {valg(t.memberId)}
+            </select>
+            {boks(t, 'active', 'Logger økter')}
+            {boks(t, 'graderer', 'Graderer')}
+            {isStyre && <button className="btn ghost sm tr-slett" disabled={busy} onClick={() => slett(t)} aria-label={'Slett ' + t.name}>Slett</button>}
+          </div>
         ))}
       </div>
       {isStyre ? (
         <div style={{ marginTop: 16 }}>
-          <label className="fld">
-            <span>Ny trener</span>
-            <input value={navn} maxLength={80} placeholder="Fornavn Etternavn"
+          <div className="fld"><span>Ny trener</span></div>
+          <div className="tr-rad tr-ny">
+            <input className="tr-navn" value={navn} maxLength={80} placeholder="Fornavn Etternavn" aria-label="Navn på ny trener"
               onChange={e => setNavn(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') leggTil(); }} />
-          </label>
-          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5 }}>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input type="checkbox" checked={logger} onChange={e => setLogger(e.target.checked)} /> Logger økter
-            </label>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input type="checkbox" checked={graderer} onChange={e => setGraderer(e.target.checked)} /> Graderer
-            </label>
+            <select className="tr-medlem" value={kobling} aria-label="Medlem for ny trener" onChange={e => velgNy(e.target.value)}>
+              {valg(kobling)}
+            </select>
+            <label className="tr-boks"><input type="checkbox" checked={logger} onChange={e => setLogger(e.target.checked)} /> Logger økter</label>
+            <label className="tr-boks"><input type="checkbox" checked={graderer} onChange={e => setGraderer(e.target.checked)} /> Graderer</label>
             <button className="btn primary sm" disabled={busy || !navn.trim()} onClick={leggTil}>Legg til</button>
           </div>
         </div>

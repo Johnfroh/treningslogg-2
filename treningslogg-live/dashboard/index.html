@@ -252,6 +252,12 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 .msok-tom { font-size:12px; color:var(--muted); padding:8px 10px; }
 
 /* «Slik virker listene» under kortene i I dag */
+.tr-hopp { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 2px 16px; font-size:12px; }
+.tr-fold > summary { cursor:pointer; list-style:none; border-top:1px solid var(--line); padding-top:16px; margin:14px 0; }
+.tr-fold[open] > summary { margin-bottom:14px; }
+.tr-fold > summary::-webkit-details-marker { display:none; }
+.tr-fold-t::before { content:'▸'; display:inline-block; width:18px; color:var(--muted); }
+.tr-fold[open] .tr-fold-t::before { content:'▾'; }
 .slik-virker { margin:8px 2px 0; }
 .slik-virker > summary { cursor:pointer; font-size:12px; font-weight:600; color:var(--ink-soft); list-style:none; }
 .slik-virker > summary::-webkit-details-marker { display:none; }
@@ -400,6 +406,18 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
   .t.reg-table tr.reg-edit td:nth-child(3) { grid-row: 2; grid-column: 2 / -1; }
   .t.reg-table tr.reg-edit td:nth-child(4), .t.reg-table tr.reg-edit td:nth-child(5), .t.reg-table tr.reg-edit td:nth-child(6) { grid-row: 3; }
   .t.reg-table td.reg-tom { grid-column: 1 / -1; }
+  /* Terskel-tabellen: tre kolonner får ikke plass. Navnet over, de to gruppene under. */
+  .grad-terskler { grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: 18px; }
+  .grad-terskler > span:first-child { display: none; }
+  .grad-terskler .gt-kol { grid-row: 1; }
+  .grad-terskler .gt-rad { grid-column: 1 / -1; margin-top: 6px; }
+  .grad-terskler .gt-celle input { width: 58px; font-size: 16px; padding-left: 8px; padding-right: 4px; }
+  .tr-rad .tr-navn, .tr-rad .tr-medlem { flex: 0 0 100%; max-width: none; }
+  .tr-rad input.tr-navn, .tr-rad .tr-medlem { font-size: 16px; }
+  .tr-rad .tr-slett, .tr-rad.tr-ny .btn { margin-left: auto; }
+  .tr-movers > * { grid-column: span 2; }
+  .tr-hopp { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-right: -4px; padding-bottom: 2px; }
+  .tr-hopp > * { flex: 0 0 auto; }
   .kstripe { gap: 12px; padding: 12px 14px; }
   .kstripe-felt { flex: 1 1 100%; }
   .okbars { overflow-x: auto; }
@@ -532,6 +550,15 @@ table.t tbody tr:hover td:last-child { border-top-right-radius: 10px; border-bot
 .grad-terskler .gt-celle { display:flex; flex-direction:column; gap:6px; }
 .grad-terskler .gt-celle label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-soft); }
 .grad-terskler .gt-celle input { width:72px; }
+.tr-liste { border-bottom:1px solid var(--line); }
+.tr-rad { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:9px 0; border-top:1px solid var(--line); font-size:13px; }
+.tr-rad.tr-ny { border-top:0; padding-top:0; }
+.tr-rad .tr-navn { flex:1 1 150px; min-width:0; font-weight:600; }
+.tr-rad input.tr-navn, .tr-rad .tr-medlem { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:8px 10px; font:inherit; font-size:13px; background:var(--card); color:var(--ink); }
+.tr-rad input.tr-navn { font-weight:400; }
+.tr-rad .tr-medlem { flex:1 1 180px; min-width:0; max-width:260px; }
+.tr-rad .tr-boks { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-soft); white-space:nowrap; }
+.tr-rad .tr-slett { color:var(--coral-ink); }
 .fld select, .fld input { border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:10px 12px; font:inherit; font-size:13px; background:var(--card); color:var(--ink); }
 .fld select:focus, .fld input:focus { outline:none; border-color:var(--accent); }
 .preview-row { display:flex; align-items:center; gap:14px; background:var(--bg); padding:14px; border-radius:var(--r-md); margin-top:4px; }

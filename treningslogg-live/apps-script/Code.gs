@@ -95,7 +95,7 @@ const PLANNED_COLS = ['id','date','time','group','trainer','title'];
 // trainers: felles trenerliste. 'active' = vises når økter logges (kalender,
 // trener-appen). 'graderer' = kan stå som «gradert av» i dashboardet. Kolonnen
 // kom til senere: tom = ikke graderer (overskriften legges til ved første lagring).
-const TRAINER_COLS = ['id','name','active','graderer'];
+const TRAINER_COLS = ['id','name','active','graderer','memberId'];
 const MEMBER_COLS  = ['name','aliases','active'];
 const ATTENDANCE_COLS = ['sessionId','memberName','importedAt','memberId'];
 // 'user'-kolonnen er tom i single-user-modus, klar for skalering når
@@ -245,6 +245,7 @@ function handle(e, method) {
       case 'dashEventsList':    return json({ ok: true, data: dashEventsList() });
       case 'dashEventAdd':      return json({ ok: true, data: dashEventAdd(body.event) });
       case 'dashTrainerSave':   return json({ ok: true, data: dashTrainerSave(body.trenere) });
+      case 'dashTrainerDelete': return json({ ok: true, data: dashTrainerDelete(body.trener) });
       case 'dashAttHistorikkImport': return json({ ok: true, data: dashAttHistorikkImport(body.rader, body.provekjoring === true) });
       case 'dashHistorikkLagre': return json({ ok: true, data: dashHistorikkLagre(body.historikk) });
       case 'dashEventDelete':   return json({ ok: true, data: dashEventDelete(body.id) });
@@ -340,6 +341,8 @@ function parseTrainerRow(o) {
     // Uendret tolkning (trener-appen leser dette). Panelet skriver ekte true/false.
     active: o.active === '' || o.active == null ? true : Boolean(o.active),
     graderer: dashSann_(o.graderer),
+    // Kobling til medlemsregisteret (valgfri). Tom = ikke koblet.
+    memberId: String(o.memberId == null ? '' : o.memberId).trim(),
   };
 }
 // Avkrysningsboks i Sheets gir true/false; skrevet for hånd kan det stå
@@ -2723,12 +2726,12 @@ function dashHistorikkLagre(historikk) {
 // ─── Trenere (felles liste) ───────────────────────────────────────
 // Legger til eller oppdaterer trenere i trainers-arket. Treff på id eller
 // navn (uten hensyn til store/små bokstaver); eksisterende id beholdes.
-// Ingen sletting: den som ikke lenger trener, slås av — navnet står
-// fortsatt i gamle økter og graderinger. Returnerer hele lista.
+// memberId kobler treneren til et medlem i registeret; sendes det ikke med,
+// står koblingen som den var. Returnerer hele lista.
 function dashTrainerSave(trenere) {
   if (!Array.isArray(trenere) || !trenere.length) throw new Error('trenere mangler');
   const sh = sheet(SHEET_NAMES.trainers);
-  // Eldre ark har bare id/name/active — legg til graderer-overskriften.
+  // Eldre ark mangler graderer/memberId — legg til overskriftene.
   sh.getRange(1, 1, 1, TRAINER_COLS.length).setValues([TRAINER_COLS]);
   const sist = sh.getLastRow();
   const rader = sist >= 2 ? sh.getRange(2, 1, sist - 1, TRAINER_COLS.length).getValues() : [];
@@ -2738,10 +2741,31 @@ function dashTrainerSave(trenere) {
     if (!navn) throw new Error('navn mangler');
     const id = norm(t.id) || dashSlug(navn);
     const i = rader.findIndex(r => norm(r[0]) === id || norm(r[1]) === norm(navn));
-    const rad = [i >= 0 && String(rader[i][0]).trim() ? rader[i][0] : id, navn, t.active !== false, t.graderer === true];
+    const kobling = t.memberId === undefined ? (i >= 0 ? rader[i][4] : '') : String(t.memberId == null ? '' : t.memberId).trim().slice(0, 80);
+    const rad = [i >= 0 && String(rader[i][0]).trim() ? rader[i][0] : id, navn, t.active !== false, t.graderer === true, kobling];
     if (i >= 0) rader[i] = rad; else rader.push(rad);
   });
   if (rader.length) sh.getRange(2, 1, rader.length, TRAINER_COLS.length).setValues(rader);
+  return readSheet(SHEET_NAMES.trainers, TRAINER_COLS, parseTrainerRow);
+}
+
+// Fjerner én trener fra trainers-arket (treff på id eller navn). Gamle økter
+// og graderinger røres ikke — der står navnet som tekst. Returnerer hele lista.
+function dashTrainerDelete(trener) {
+  const norm = v => String(v == null ? '' : v).trim().toLowerCase();
+  const id = norm(trener && trener.id), navn = norm(trener && trener.name);
+  if (!id && !navn) throw new Error('trener mangler');
+  const sh = sheet(SHEET_NAMES.trainers);
+  const sist = sh.getLastRow();
+  const rader = sist >= 2 ? sh.getRange(2, 1, sist - 1, 2).getValues() : [];
+  // Nedenfra og opp, så radnumrene over ikke forskyves mens vi sletter.
+  let slettet = 0;
+  for (let i = rader.length - 1; i >= 0; i--) {
+    const rid = norm(rader[i][0]), rnavn = norm(rader[i][1]);
+    if (!rid && !rnavn) continue;
+    if ((id && rid === id) || (navn && rnavn === navn) || (id && !rid && rnavn === id)) { sh.deleteRow(i + 2); slettet++; }
+  }
+  if (!slettet) throw new Error('fant ikke treneren');
   return readSheet(SHEET_NAMES.trainers, TRAINER_COLS, parseTrainerRow);
 }
 
