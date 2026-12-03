@@ -406,7 +406,7 @@ function Today({ members, live, thresholds, q, onEndreQ }){
         <KPI label="Intro-oppfølging" value={fmtN(synlige(intro, skjultIntro))} delta={`introkurs · ikke møtt ≥ ${introUker} uker`}
           status={synlige(intro, skjultIntro) > 0 ? 'handling' : null}/>
         <KPI label="Fallende oppmøte" value={harTrend ? fmtN(synlige(fallende, skjultFall)) : '—'} delta={harTrend ? `siste 4 hele uker ned · fra ≥ ${fallMinPrev4}` : 'krever koblede oppmøter'}
-          status={harTrend && synlige(fallende, skjultFall) > 0 ? 'handling' : null}/>
+          status={null}/>
       </div>
 
       <details className="slik-virker">

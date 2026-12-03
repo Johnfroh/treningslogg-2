@@ -81,7 +81,7 @@ function TemaUkekart({ okter }) {
     <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--muted)', fontWeight: 700, margin: '12px 0 4px' }}>{t}</div>
   );
   return (
-    <Tile title="Tema-ukekart" corner={`siste ${IG_UKER} uker`}>
+    <Tile>
       <div style={{ display: 'grid', gridTemplateColumns: `${kol} repeat(${IG_UKER}, 1fr) ${sistKol}`, gap: 3 }}>
         <span />
         {uker.map((u, i) => (
@@ -219,7 +219,7 @@ function LoggingPerGruppe({ okter, harInnhold }) {
   const rader = DASH_GRUPPER.filter(g => g !== 'åpen matte' && per[g]).map(g => ({ g, ...per[g] }))
     .sort((a, b) => a.med / a.n - b.med / b.n);
   return (
-    <Tile title="Logging pr. gruppe" corner="andel økter med innhold">
+    <Tile>
       {rader.length === 0
         ? <div className="dim" style={{ fontSize: 12.5 }}>Ingen økter i perioden.</div>
         : rader.map(r => {

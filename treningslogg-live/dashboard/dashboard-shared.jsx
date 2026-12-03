@@ -415,13 +415,13 @@ function graderingsKlar(m, live, terskler) {
 
 // =============== TINY CHART PRIMITIVES ===============
 // Bar chart (horizontal)
-function HBar({ data, valueKey='value', labelKey='label', max, color, showValue=true, height=18, gap=6 }) {
+function HBar({ data, valueKey='value', labelKey='label', max, color, showValue=true, height=18, gap=6, labelWidth=120 }) {
   const m = max || Math.max(...data.map(d => d[valueKey]));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: gap }}>
       {data.map((d, i) => (
-        <div key={i} style={{ display: 'grid', gridTemplateColumns: '120px 1fr 50px', alignItems: 'center', gap: 8, fontSize: 12 }}>
-          <div style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{d[labelKey]}</div>
+        <div key={i} className="hbar-rad" style={{ display: 'grid', gridTemplateColumns: `minmax(0,${labelWidth}px) 1fr 56px`, alignItems: 'center', gap: 8, fontSize: 12 }}>
+          <div title={d[labelKey]} style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{d[labelKey]}</div>
           <div style={{ height, background: 'var(--bar-bg, rgba(0,0,0,.06))', position:'relative' }}>
             <div style={{
               position:'absolute', left:0, top:0, bottom:0,
@@ -449,13 +449,22 @@ const HENDELSE_TYPER = ['gradering', 'arrangement', 'ferie', 'introkurs', 'annet
 //   labelAccessor(d, i)  x-etikett — brukes på aksen og i tooltipen
 //   showAxis             x-akse med 3–5 etiketter + min/maks på y
 //   markers              [{dato,type,tittel}] loddrette hendelseslinjer (krever dateAccessor)
-//   compareData          sammenligningsperiode, tegnes som grå skygge bak
+//   compareData          sammenligningsperiode. Søyler: en mørk strek på hver
+//                        søyle (cmpFra = søylen den første streken hører til).
+//                        Linje: stiplet grå linje.
+//   compareLabel         navnet på sammenligningen, til tooltipen
+//   tvingSoyler          søyler også for 10–30 punkter (ukeserier)
+//   toner                [0|1|2] pr. punkt: 0 = bakteppe, 1 = forrige periode,
+//                        2 = valgt periode. Gir lysere søyler for det som bare
+//                        er sammenheng. Uten toner er alle like.
+//   verdier              tallet står over hver søyle (når det er plass)
 // Under 10 datapunkter tegnes SØYLER: en linje mellom fire punkter later som
 // om det er en kurve mellom dem, og det er det ikke.
 const SPARK_SOYLE_GRENSE = 10;
 
 function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, labelAccessor=null,
-  markers=null, dateAccessor=null, compareData=null }) {
+  markers=null, dateAccessor=null, compareData=null, compareLabel='', cmpFra=0,
+  tvingSoyler=false, toner=null, verdier=false }) {
   const ref = useRef(null);
   // Starter på 0, ikke 400: tegner vi før ResizeObserver har målt, hopper
   // grafen synlig når den ekte bredden kommer.
@@ -478,10 +487,15 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
   // enn den er bare fordi den har sin egen y-akse.
   const maxV = Math.max(0, ...values, ...cmp);
   const stepX = rows.length > 1 ? w / (rows.length - 1) : 0;
-  const yOf = (v) => h - ((v) / (maxV || 1)) * h;
-  const points = values.map((v, i) => [i * stepX, yOf(v)]);
-  const soyler = rows.length > 0 && rows.length < SPARK_SOYLE_GRENSE;
+  const soyler = rows.length > 0 && (rows.length < SPARK_SOYLE_GRENSE || (tvingSoyler && rows.length <= 30));
   const bw = rows.length ? (w / rows.length) : 0;
+  // Tall over søylene trenger plass øverst, og nok bredde til å stå alene.
+  const visVerdier = verdier && soyler && bw >= 30;
+  const topp = visVerdier ? 16 : 0;
+  const yOf = (v) => h - ((v) / (maxV || 1)) * (h - topp);
+  const points = values.map((v, i) => [i * stepX, yOf(v)]);
+  const TONE = [0.25, 0.55, 1];
+  const tone = (i) => (toner && toner[i] != null ? TONE[toner[i]] : 1);
   const bx = (i) => i * bw + bw * 0.15;
   const bWidth = Math.max(1, bw * 0.7);
   const etikett = (i) => (labelAccessor ? labelAccessor(rows[i], i) : String(i + 1));
@@ -552,14 +566,13 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
         style={{ display:'block', overflow:'visible', touchAction:'pan-y' }}
         onPointerDown={pek} onPointerMove={pek}
         onPointerLeave={slipp} onPointerCancel={avbryt}>
-        {/* Sammenligningsperioden — grå skygge bak hovedserien */}
-        {cmp.length > 0 && (soyler
-          ? cmp.map((v, i) => {
-              const cw = w / cmp.length;
-              return <rect key={'c'+i} x={i * cw + cw * 0.15} y={yOf(v)} width={Math.max(1, cw * 0.7)}
-                height={Math.max(0, h - yOf(v))} fill="var(--line-strong)" opacity={.45} />;
-            })
-          : <path d={cmpD + ` L ${w} ${h} L 0 ${h} Z`} fill="var(--line-strong)" opacity={.35} />)}
+        {/* Sammenligningsperioden som linje: lys flate + stiplet strek */}
+        {cmp.length > 0 && !soyler && (
+          <>
+            <path d={cmpD + ` L ${w} ${h} L 0 ${h} Z`} fill="var(--line-strong)" opacity={.22} />
+            <path d={cmpD} fill="none" stroke="var(--muted)" strokeWidth={1.2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          </>
+        )}
         {markorer.map((mk, k) => {
           const x = mx(mk.i);
           const f = HENDELSE_FARGE[mk.type] || HENDELSE_FARGE.annet;
@@ -576,12 +589,22 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
         {soyler
           ? values.map((v, i) => (
               <rect key={i} x={bx(i)} y={yOf(v)} width={bWidth} height={Math.max(0, h - yOf(v))}
-                fill={color || 'currentColor'} opacity={hoverI == null || hoverI === i ? 1 : .55} />
+                fill={color || 'currentColor'} opacity={tone(i) * (hoverI == null || hoverI === i ? 1 : .6)} />
             ))
           : <>
               {fill && <path d={fyllD} fill={fill} />}
               <path d={linjeD} fill="none" stroke={color || 'currentColor'} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
             </>}
+        {/* Sammenligningen på søyler: en mørk strek der forrige verdi lå */}
+        {soyler && cmp.map((v, i) => (cmpFra + i < rows.length ? (
+          <line key={'c' + i} x1={bx(cmpFra + i) - 3} x2={bx(cmpFra + i) + bWidth + 3} y1={yOf(v)} y2={yOf(v)}
+            stroke="var(--ink)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        ) : null))}
+        {visVerdier && values.map((v, i) => (
+          <text key={'v' + i} x={bx(i) + bWidth / 2} y={yOf(v) - 5} textAnchor="middle" fontSize={11}
+            fontWeight={toner && toner[i] !== 2 ? 500 : 700}
+            fill={toner && toner[i] !== 2 ? 'var(--muted)' : 'var(--ink)'}>{fmtN(v)}</text>
+        ))}
         {hoverI != null && !soyler && (
           <g>
             <line x1={hx} y1={0} x2={hx} y2={h} stroke="var(--ink-soft, #5B5870)" strokeWidth={1}
@@ -593,8 +616,8 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
       {showAxis && (
         <>
           {/* Min og maks på y — uten dem sier en sparkline ingenting om nivå */}
-          <span className="spark-y" style={{ top: 0 }}>{fmtN(maxV)}</span>
-          <span className="spark-y" style={{ top: h - 12 }}>0</span>
+          {!visVerdier && <span className="spark-y" style={{ top: 0 }}>{fmtN(maxV)}</span>}
+          {!visVerdier && <span className="spark-y" style={{ top: h - 12 }}>0</span>}
           <div style={{ position:'relative', height: 14, marginTop: 6 }}>
             {aksePunkter.map((i, k) => (
               <span key={i} style={{
@@ -617,6 +640,11 @@ function Spark({ data, height=60, color, fill, accessor=(d)=>d, showAxis=false, 
         }}>
           <div style={{ opacity:.75 }}>{etikett(hoverI)}</div>
           <div style={{ fontWeight:700, fontVariantNumeric:'tabular-nums' }}>{fmtN(values[hoverI])}</div>
+          {(() => {
+            const ci = soyler ? hoverI - cmpFra : (cmp.length > 1 && rows.length > 1 ? Math.round(hoverI * (cmp.length - 1) / (rows.length - 1)) : -1);
+            return ci >= 0 && ci < cmp.length
+              ? <div style={{ opacity:.75 }}>{compareLabel || 'sammenligning'}: {fmtN(cmp[ci])}</div> : null;
+          })()}
           {markorerFor(hoverI).map((mk, k) => (
             <div key={k} style={{ opacity:.85, marginTop: 2 }}>
               <span style={{ display:'inline-block', width:6, height:6, borderRadius:'50%',
@@ -666,16 +694,17 @@ function Donut({ data, size=140, thickness=22, colors, centerLabel, centerValue 
 }
 
 // Stacked bar - cohort
-function CohortBar({ cohorts, color1, color2 }) {
+function CohortBar({ cohorts, color1, color2, iAar }) {
   const max = Math.max(...cohorts.map(c => c.signups));
   return (
-    <div style={{ display:'flex', alignItems:'flex-end', gap: 8, height: 200 }}>
+    <div style={{ display:'flex', alignItems:'flex-end', gap: 8, height: 240 }}>
       {cohorts.map(c => {
         const totalH = (c.signups / max) * 180;
         const activeH = c.signups ? totalH * (c.stillActive / c.signups) : 0;
         const churnH = totalH - activeH;
+        const naa = iAar != null && String(c.year) === String(iAar);
         return (
-          <div key={c.year} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap: 4 }}>
+          <div key={c.year} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap: 4, opacity: naa ? .45 : 1 }}>
             <div style={{ fontSize:11, fontVariantNumeric:'tabular-nums' }}>
               <span style={{ color: color1 }}>{c.stillActive}</span>
               <span style={{ opacity:.4 }}>/{c.signups}</span>
@@ -685,7 +714,7 @@ function CohortBar({ cohorts, color1, color2 }) {
               <div style={{ width:'100%', height: activeH, background: color1 }}></div>
             </div>
             <div style={{ fontSize:11, fontWeight:700 }}>{c.year}</div>
-            <div style={{ fontSize:11, opacity:.6 }}>{fmtPct(c.retention)}</div>
+            <div style={{ fontSize:11, opacity:.6 }}>{naa ? 'pågår' : fmtPct(c.retention)}</div>
           </div>
         );
       })}

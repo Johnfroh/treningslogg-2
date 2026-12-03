@@ -389,11 +389,23 @@ function Kontrollstripe({ q, onEndre, vis, children }) {
 
 /* ---------- KPI-kort med sammenligning ---------- */
 // verdi/for: null betyr «vet ikke» og vises som «—». 0 er et ekte nulltall.
-function TrendKort({ label, verdi, forrige, format, enhet, serie, hint, onKlikk, under }) {
+const PROSENT_MIN_GRUNNLAG = 10;
+// «4 % færre enn forrige periode (1 043)». Under 10 i grunnlaget: bare antall.
+function endringSetning(na, forrige, navn) {
+  if (na == null || forrige == null) return '';
+  const d = na - forrige;
+  if (d === 0) return `likt med ${navn}`;
+  const ord = d > 0 ? 'flere' : 'færre';
+  if (Math.abs(forrige) < PROSENT_MIN_GRUNNLAG) return `${fmtN(Math.abs(d))} ${ord} enn ${navn} (${fmtN(forrige)})`;
+  return `${Math.round(Math.abs(d) / Math.abs(forrige) * 100)} % ${ord} enn ${navn} (${fmtN(forrige)})`;
+}
+
+function TrendKort({ label, verdi, forrige, format, enhet, serie, toner, hint, onKlikk, under }) {
   const vis = verdi == null ? '—' : (format ? format(verdi) : fmtN(verdi));
   const harDelta = verdi != null && forrige != null && forrige !== 0;
   const d = harDelta ? verdi - forrige : null;
-  const pst = harDelta ? (d / Math.abs(forrige)) * 100 : null;
+  // Prosent av et lite tall villeder: 2 → 9 er «+350 %». Da vises bare antallet.
+  const pst = harDelta && Math.abs(forrige) >= PROSENT_MIN_GRUNNLAG ? (d / Math.abs(forrige)) * 100 : null;
   const opp = d > 0, ned = d < 0;
   return (
     <div className={'kpi-tile' + (onKlikk ? ' klikkbar' : '')}
@@ -410,7 +422,7 @@ function TrendKort({ label, verdi, forrige, format, enhet, serie, hint, onKlikk,
       {under && <div className="dim" style={{ fontSize: 11, marginTop: 2 }}>{under}</div>}
       {serie && serie.length > 1 && (
         <div style={{ marginTop: 8, opacity: .9 }}>
-          <Spark data={serie} accessor={d2 => d2[1]} height={28}
+          <Spark data={serie} accessor={d2 => d2[1]} height={28} tvingSoyler={!!toner} toner={toner}
             color="var(--accent)" labelAccessor={d2 => ukeEtikett(d2[0])} />
         </div>
       )}
@@ -512,10 +524,21 @@ function SemesterOverlay({ entries, naaKey }) {
 }
 
 /* ---------- Fanen ---------- */
+const BAKTEPPE_UKER = 12;
+// Forbehold og metode: tilgjengelig, men ikke i veien for grafen.
+function OmTallene({ children }) {
+  return (
+    <details className="slik-virker om-tallene">
+      <summary>Om tallene</summary>
+      <div className="dim" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.6 }}>{children}</div>
+    </details>
+  );
+}
+
 // Seksjonene i Trender, i rekkefølgen de står — brukes av hopp-lenkene øverst.
-const TR_SEKSJONER = [['tr-puls', 'Oppmøte'], ['tr-semester', 'Semester'], ['tr-gruppe', 'Grupper'],
+const TR_SEKSJONER = [['tr-puls', 'Oppmøte'], ['tr-semester', 'Semester'], ['tr-gruppe', 'Pr. økt'],
   ['tr-kategori', 'Kategorier'], ['tr-topp', 'Toppliste'], ['tr-medlem', 'Per medlem'],
-  ['tr-kohort', 'Kohort'], ['tr-funnel', 'Konvertering']];
+  ['tr-kohort', 'Frafall'], ['tr-funnel', 'Nye → faste']];
 
 // De nederste seksjonene er sammenfoldet til de trengs. Innholdet tegnes
 // først når seksjonen åpnes, så siden blir kortere og raskere å tegne.
@@ -553,9 +576,28 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
   const statNa = useTrMemo(() => innmeldtStatus(members, departed, r), [members, departed, r]);
   const statFor = useTrMemo(() => (rc ? innmeldtStatus(members, departed, rc) : null), [members, departed, rc]);
 
+  // Bakteppe: en kort periode (4 uker) vises sammen med ukene før, så fire
+  // søyler får en sammenheng. Tallene i kortene gjelder fortsatt bare perioden.
+  const rVis = useTrMemo(() => {
+    if (!r.fra) return r;
+    const f = trPlussDager(isoMandag(r.til), -7 * (BAKTEPPE_UKER - 1));
+    return f < r.fra ? { fra: f, til: r.til } : r;
+  }, [r]);
+  const harBakteppe = rVis !== r;
+  // 2 = valgt periode, 1 = sammenligningsperioden (når den ligger i bakteppet), 0 = ukene før.
+  const toneFor = (wk) => (wk >= r.fra ? 2 : (rc && wk >= rc.fra && wk <= rc.til ? 1 : 0));
+  const serieVis = useTrMemo(() => (harBakteppe ? ukeserie(kpis, live, rVis, gruppe) : serie), [kpis, live, rVis, gruppe, serie, harBakteppe]);
+  const oktVis = useTrMemo(() => (harBakteppe ? oktSerie(live, rVis, gruppe) : okt), [live, rVis, gruppe, okt, harBakteppe]);
+  const tonerAv = (s) => (harBakteppe ? s.map(e => toneFor(e[0])) : null);
+  // Ligger sammenligningen i bakteppet, vises den som egne søyler — ellers som strek/linje.
+  const cmpIBakteppe = harBakteppe && rc && rc.fra >= rVis.fra;
+  const cmpFra = serieVis.findIndex(e => e[0] >= r.fra);
+
   const mu = useTrMemo(() => medlemsUker(live, gruppe), [live, gruppe]);
   const katU = useTrMemo(() => kategoriUker(live, gruppe), [live, gruppe]);
   const uker = useTrMemo(() => ukerFor(r, [mu, katU]), [r, mu, katU]);
+  const ukerVis = useTrMemo(() => (harBakteppe ? ukerFor(rVis, [mu, katU]) : uker), [rVis, mu, katU, uker, harBakteppe]);
+  const vis = useTrMemo(() => ({ uker: ukerVis, toner: harBakteppe ? ukerVis.map(toneFor) : null }), [ukerVis, harBakteppe, r, rc]);
   const topp = useTrMemo(() => topplisteRader(mu, members, live, r, rc), [mu, members, live, r, rc]);
   // Unike utøvere: hvor mange forskjellige som faktisk trente i perioden.
   // For én gruppe erstatter dette «Aktive medlemmer», som bare finnes for
@@ -654,10 +696,11 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
           format={v => (Math.round(v * 10) / 10).toString().replace('.', ',')} enhet=" stk"
           hint="Deltagere pr. økt med registrert oppmøte. Økter som er logget uten oppmøte holdes utenfor, som i rapporten. Teller og nevner fra samme kilde (økter i Sheets), så snittet ikke blander Spond-historikk med loggede økter."
           onKlikk={til('tr-puls')}
-          serie={okt.map(e => [e[0], e[1].medTall ? Math.round((e[1].oppmote / e[1].medTall) * 10) / 10 : 0])} />
+          toner={tonerAv(oktVis)}
+          serie={oktVis.map(e => [e[0], e[1].medTall ? Math.round((e[1].oppmote / e[1].medTall) * 10) / 10 : 0])} />
         <TrendKort label="Økter holdt" verdi={okt.length ? sumOkt(okt) : null} forrige={oktC && oktC.length ? sumOkt(oktC) : null} hint="Økter logget i trener-appen eller importert fra Spond-oppmøte. Finnes bare for Sheets-æraen."
           under={utenTall > 0 ? `${utenTall} uten registrert oppmøte` : null}
-          onKlikk={til('tr-gruppe')} serie={okt.map(e => [e[0], e[1].okter])} />
+          onKlikk={til('tr-gruppe')} toner={tonerAv(oktVis)} serie={oktVis.map(e => [e[0], e[1].okter])} />
         <TrendKort label={kunSheets ? 'Nye medlemmer · hele klubben' : 'Nye medlemmer'} verdi={nye.length ? sumSerie(nye) : (r.fra ? 0 : null)}
           forrige={nyeC ? sumSerie(nyeC) : null}
           hint={'Personer som meldte seg inn for første gang i perioden — én gang pr. person, også om Spond har gitt dem nye medlemskap senere. '
@@ -676,72 +719,81 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
           onKlikk={til('tr-funnel')} />
       </div>
 
-      <div className="section-h" id="tr-puls" style={{ scrollMarginTop: 80 }}>Klubbens puls
-        <span className="meta">oppmøte pr. uke · {gruppeNavn}</span></div>
-      <Tile title="Oppmøte per uke" corner={r.navn}>
+      <div className="section-h" id="tr-puls" style={{ scrollMarginTop: 80 }}>Oppmøte per uke
+        <span className="meta">{gruppeNavn}</span></div>
+      <Tile title={serie.length
+        ? `${fmtN(sumSerie(serie))} oppmøter ${r.navn}${serieC && serieC.length && !rcUfullstendig ? ' — ' + endringSetning(sumSerie(serie), sumSerie(serieC), rc.navn) : ''}`
+        : null}>
         {serie.length ? (
           <>
-            <Spark data={serie} accessor={d => d[1]} height={150} showAxis
+            <Spark data={serieVis} accessor={d => d[1]} height={170} showAxis verdier
+              tvingSoyler={harBakteppe} toner={tonerAv(serieVis)}
               labelAccessor={d => ukeEtikett(d[0])} markers={events} dateAccessor={d => d[0]}
-              compareData={serieC} color="var(--accent)" fill="var(--accent-soft)" />
-            <HendelseTegnforklaring events={events} />
-            <div className="dim" style={{ fontSize: 11.5, marginTop: 10, lineHeight: 1.6 }}>
-              {fmtN(sumSerie(serie))} check-ins i perioden
-              {serieC && (serieC.length
-                ? <> · <span style={{color:'var(--muted)'}}>grå skygge: {fmtN(sumSerie(serieC))} i {rc.navn}</span></>
-                : <> · ingen tall for {rc.navn}</>)}
-              {serieC && rcUfullstendig && (
-                <div style={{marginTop:4}}>
-                  {rc.navn} er ikke sammenlignbar: før {fmtDate(fullFra)} kommer oppmøtet fra Spond-eksporter som bare tok med dem som fortsatt var
-                  medlemmer — juniorer og de som har sluttet mangler{gruppe !== 'alle' ? ', og eksportene hadde ingen gruppe' : ''}. Tallet er derfor for lavt.
-                </div>
-              )}
+              compareData={cmpIBakteppe ? null : serieC} cmpFra={harBakteppe ? Math.max(0, cmpFra) : 0}
+              compareLabel={rc ? rc.navn : ''} color="var(--accent)" fill="var(--accent-soft)" />
+            <div className="graf-forklaring">
+              {harBakteppe && <span><i className="gf-boks" style={{ opacity: 1 }} />{r.navn}</span>}
+              {cmpIBakteppe && <span><i className="gf-boks" style={{ opacity: .55 }} />{rc.navn}</span>}
+              {harBakteppe && <span><i className="gf-boks" style={{ opacity: .25 }} />ukene før</span>}
+              {serieC && serieC.length > 0 && !cmpIBakteppe && (
+                <span><i className={harBakteppe || serie.length < SPARK_SOYLE_GRENSE ? 'gf-strek' : 'gf-stiplet'} />{rc.navn}</span>)}
+              {serieC && !serieC.length && <span>ingen tall for {rc.navn}</span>}
             </div>
+            <HendelseTegnforklaring events={events} />
+            {serieC && rcUfullstendig && (
+              <OmTallene>
+                {rc.navn} er ikke sammenlignbar: før {fmtDate(fullFra)} kommer oppmøtet fra Spond-eksporter som bare tok med dem som fortsatt var
+                medlemmer — juniorer og de som har sluttet mangler{gruppe !== 'alle' ? ', og eksportene hadde ingen gruppe' : ''}. Tallet er derfor for lavt.
+              </OmTallene>
+            )}
           </>
         ) : <div className="dim" style={{ fontSize: 12 }}>Ingen oppmøte registrert i perioden for {gruppeNavn}.</div>}
       </Tile>
 
       <div className="section-h" id="tr-semester" style={{ scrollMarginTop: 80 }}>Semester mot semester<span className="meta">oppmøte pr. semesteruke · hele grunnlaget</span></div>
-      <Tile title="Semester mot semester" corner="uke 1 → N">
+      <Tile>
         <SemesterOverlay entries={ukeserie(kpis, live, periodeRange('alt', sisteUke), gruppe)}
           naaKey={periodeRange('semester', sisteUke).semKey} />
         {fullFra && (
-          <div className="dim" style={{ fontSize: 11.5, marginTop: 10, lineHeight: 1.6 }}>
+          <OmTallene>
             Semestre før {fmtDate(fullFra)} bygger på Spond-eksporter som bare tok med dem som fortsatt var medlemmer da eksporten
             ble tatt — juniorer og de som har sluttet mangler. De eldre kurvene ligger derfor for lavt.
-          </div>
+          </OmTallene>
         )}
       </Tile>
 
-      <div className="section-h" id="tr-gruppe" style={{ scrollMarginTop: 80 }}>Grupper
-        <span className="meta">snitt deltagere pr. økt · {r.navn}</span></div>
-      <Tile title="Snitt per økt" corner="grupper">
-        {(() => {
-          const rader = DASH_GRUPPER.concat(['ukjent']).map(g => {
-            const s = oktSerie(live, r, g);
-            return { navn: DASH_GRUPPE_LABEL[g] || g, okter: sumOkt(s), medTall: sumTall(s), snitt: sumTall(s) ? sumOpp(s) / sumTall(s) : 0 };
-          }).filter(g => g.medTall > 0).sort((a, b) => b.snitt - a.snitt);
-          if (!rader.length) return <div className="dim" style={{ fontSize: 12 }}>Ingen økter med registrert oppmøte i perioden.</div>;
-          return (
-            <>
-              <HBar data={rader.map(g => ({ label: `${g.navn} (${g.medTall} økter)`, value: Math.round(g.snitt * 10) / 10 }))}
-                color="var(--green)" height={20} />
-              {utenTallAlle > 0 && (
-                <div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
-                  {utenTallAlle} {utenTallAlle === 1 ? 'økt' : 'økter'} uten registrert oppmøte er holdt utenfor snittet.
-                </div>
-              )}
-            </>
-          );
-        })()}
-      </Tile>
+      <div className="section-h" id="tr-gruppe" style={{ scrollMarginTop: 80 }}>Deltagere pr. økt
+        <span className="meta">snitt pr. gruppe · {r.navn}</span></div>
+      {(() => {
+        const rader = DASH_GRUPPER.concat(['ukjent']).map(g => {
+          const sg = oktSerie(live, r, g);
+          return { navn: DASH_GRUPPE_LABEL[g] || g, okter: sumOkt(sg), medTall: sumTall(sg), snitt: sumTall(sg) ? sumOpp(sg) / sumTall(sg) : 0 };
+        }).filter(g => g.medTall > 0).sort((a, b) => b.snitt - a.snitt);
+        const en = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+        const forst = rader[0], sist = rader[rader.length - 1];
+        return (
+          <Tile title={rader.length > 1 ? `${forst.navn} har flest pr. økt (${en(forst.snitt)}) — ${sist.navn} færrest (${en(sist.snitt)})` : null}>
+            {!rader.length ? <div className="dim" style={{ fontSize: 12 }}>Ingen økter med registrert oppmøte i perioden.</div> : (
+              <>
+                <HBar data={rader.map(g => ({ label: `${g.navn} · ${g.medTall} ${g.medTall === 1 ? 'økt' : 'økter'}`, value: Math.round(g.snitt * 10) / 10 }))}
+                  color="var(--accent)" height={20} labelWidth={190} />
+                {utenTallAlle > 0 && (
+                  <div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
+                    {utenTallAlle} {utenTallAlle === 1 ? 'økt' : 'økter'} uten registrert oppmøte er holdt utenfor snittet.
+                  </div>
+                )}
+              </>
+            )}
+          </Tile>
+        );
+      })()}
 
       <div className="section-h" id="tr-kategori" style={{ scrollMarginTop: 80 }}>Trend per medlemskategori<span className="meta">{r.navn} · {gruppeNavn}{rc ? ` · mot ${rc.navn}` : ''}</span></div>
-      <TrendPerGruppe kat={katU} uker={uker} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra} />
+      <TrendPerGruppe kat={katU} uker={uker} vis={vis} r={r} rc={rc} rcUfullstendig={rcUfullstendig} fullFra={fullFra} />
 
       <div className="section-h" id="tr-topp" style={{ scrollMarginTop: 80 }}>Mest dedikerte
         <span className="meta">nåværende medlemmer · {r.navn} · {gruppeNavn}</span></div>
-      <Tile title="Toppliste" corner="topp 10">
+      <Tile>
         {mu ? (
           <LeaderboardTable live={live} rows={topp} limit={10} medals forrigeNavn={rc ? rc.navn : null}
             emptyHint={`ingen register-koblede oppmøter for ${gruppeNavn} i perioden.`}
@@ -753,14 +805,14 @@ function Trender({ kpis, charts, live, members, events, snapshots, departed, kat
       </Tile>
 
       <TrFold id="tr-medlem" tittel="Trend per medlem" meta={`${r.navn} · ${gruppeNavn}${rc ? ` · mot ${rc.navn}` : ' · siste 4 uker mot forrige 4'}`}>
-        <TrendPerMedlem mu={mu} members={members} uker={uker} r={r} rc={rc} />
+        <TrendPerMedlem mu={mu} members={members} uker={uker} vis={vis} r={r} rc={rc} />
       </TrFold>
 
-      <TrFold id="tr-kohort" tittel="Kohort-retention" meta="hele medlemshistorikken · følger ikke filteret">
+      <TrFold id="tr-kohort" tittel="Hvor lenge blir medlemmene?" meta="hele medlemshistorikken · følger ikke filteret">
         <KohortSeksjon kpis={kpis} charts={charts} departed={departed} />
       </TrFold>
 
-      <TrFold id="tr-funnel" tittel="Konverteringsfunnel" meta={`innmeldt ${r.navn} · hva har skjedd siden · gjelder hele klubben`}>
+      <TrFold id="tr-funnel" tittel="Fra innmeldt til fast medlem" meta={`innmeldt ${r.navn} · hva har skjedd siden · gjelder hele klubben`}>
         <Funnel na={introNa} forrige={introFor} r={r} rc={rc} konv={konv} />
       </TrFold>
     </div>
@@ -785,6 +837,8 @@ window.nyeSerie = nyeSerie;
 window.sumIPeriode = sumIPeriode;
 window.innmeldtStatus = innmeldtStatus;
 window.INTRO_MIN_FOR_PROSENT = INTRO_MIN_FOR_PROSENT;
+window.OmTallene = OmTallene;
+window.PROSENT_MIN_GRUNNLAG = PROSENT_MIN_GRUNNLAG;
 window.ukerFor = ukerFor;
 window.medlemsUker = medlemsUker;
 window.kategoriUker = kategoriUker;
